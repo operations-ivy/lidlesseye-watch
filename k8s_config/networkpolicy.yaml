@@ -1,0 +1,42 @@
+# In: the page through Traefik, and Prometheus. Out: DNS, the camera's RTSP
+# stream, and traces to the collector. Nothing else, the internet included:
+# the model is in the image and Ultralytics runs offline.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lidlesseye-watch
+  namespace: lidlesseye-watch
+spec:
+  podSelector:
+    matchLabels:
+      app: lidlesseye-watch
+  policyTypes: [Ingress, Egress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: kube-system}
+      podSelector:
+        matchLabels: {app.kubernetes.io/name: traefik}
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: monitoring}
+    ports:
+    - port: 8080
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: kube-system}
+      podSelector:
+        matchLabels: {k8s-app: kube-dns}
+    ports:
+    - {protocol: UDP, port: 53}
+    - {protocol: TCP, port: 53}
+  - to:
+    - ipBlock:
+        cidr: 192.168.1.232/32  # lidlesseye (DHCP reservation)
+    ports:
+    - {protocol: TCP, port: 8554}
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: monitoring}
+    ports:
+    - {protocol: TCP, port: 4317}

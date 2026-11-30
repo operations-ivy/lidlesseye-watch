@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LIDLESSEYE // observation node</title>
+<style>
+/* Terminus (TTF) 4.46.0, subset to WOFF2 and inlined: (C) 2016 Dimitar Toshkov Zhekov,
+   (C) 2017 Tilman Blumenbach, SIL Open Font License 1.1 (OFL-terminus.txt beside this page). */
+@font-face{
+  font-family:"Terminus";
+  src:url("data:font/woff2;base64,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") format("woff2");
+  font-display:swap;
+}
+/* The brick Retro CRT palette (homelab-context docs/theme.md), dressed as a
+   surveillance console: red is the theme's error color, used only for REC. */
+:root{
+  --bg:#111318; --surface:#161b24; --raised:#1a202b; --text:#93b3d7; --dim:#5a6a80;
+  --border:#3a4350; --blue:#3e9fe1; --violet:#9b60e4; --ok:#6fb3a0; --warn:#cfd2a8; --red:#c25f73;
+  --font:'Terminus',monospace;
+  --glow:0 0 6px rgba(62,159,225,.45);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.35 var(--font)}
+body{background:radial-gradient(ellipse at center,#151a22 0%,var(--bg) 70%) fixed}
+/* The whole screen as a CRT: faint scanlines and a vignette. */
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:10;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px),
+             radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.55) 100%)}
+.up{text-transform:uppercase;letter-spacing:.12em}
+header{display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;align-items:center;padding:.6rem 1rem;
+  background:var(--raised);border-bottom:1px solid var(--border)}
+header h1{margin:0;font-size:1.35rem;color:var(--blue);letter-spacing:.3em;text-shadow:var(--glow)}
+header h1 span{color:var(--violet)}
+.rec{color:var(--red);letter-spacing:.15em}
+.rec::before{content:"";display:inline-block;width:.7em;height:.7em;margin-right:.45em;border-radius:50%;
+  background:var(--red);box-shadow:0 0 8px var(--red);vertical-align:-.05em;animation:blink 1.2s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+header .meta{color:var(--dim)}
+header .clock{margin-left:auto;color:var(--blue);text-shadow:var(--glow)}
+main{display:grid;grid-template-columns:minmax(0,3fr) minmax(17rem,1fr);gap:1rem;padding:1rem}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+section{background:rgba(22,27,36,.92);border:1px solid var(--border);padding:.8rem;position:relative}
+h2{margin:0 0 .6rem;font-size:.95rem;color:var(--violet);letter-spacing:.18em;font-weight:normal}
+h2::before{content:"// ";color:var(--dim)}
+/* The feed: the frame with a targeting overlay. */
+.feed{position:relative;border:1px solid var(--border);background:#000;overflow:hidden}
+.feed img{display:block;width:100%;height:auto;filter:contrast(1.05) saturate(.85)}
+.feed::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(0deg,rgba(17,19,24,.25) 0 1px,transparent 1px 3px)}
+.feed::after{content:"";position:absolute;left:0;right:0;height:18%;top:-18%;pointer-events:none;
+  background:linear-gradient(180deg,transparent,rgba(62,159,225,.08),transparent);animation:sweep 6s linear infinite}
+@keyframes sweep{to{top:100%}}
+.corner{position:absolute;width:2.2rem;height:2.2rem;border:2px solid var(--blue);opacity:.8;pointer-events:none}
+.corner.tl{top:.6rem;left:.6rem;border-right:0;border-bottom:0}
+.corner.tr{top:.6rem;right:.6rem;border-left:0;border-bottom:0}
+.corner.bl{bottom:.6rem;left:.6rem;border-right:0;border-top:0}
+.corner.br{bottom:.6rem;right:.6rem;border-left:0;border-top:0}
+.hud{position:absolute;pointer-events:none;color:var(--blue);text-shadow:0 0 4px #000,0 0 6px rgba(62,159,225,.6);
+  font-size:.85rem;letter-spacing:.1em;background:rgba(17,19,24,.55);padding:.1rem .4rem}
+.hud.tl{top:1rem;left:3.2rem}.hud.tr{top:1rem;right:3.2rem}.hud.bl{bottom:1rem;left:3.2rem}.hud.br{bottom:1rem;right:3.2rem}
+.hud .r{color:var(--red)}
+.cross{position:absolute;left:50%;top:50%;width:2.6rem;height:2.6rem;transform:translate(-50%,-50%);pointer-events:none;opacity:.35}
+.cross::before,.cross::after{content:"";position:absolute;background:var(--blue)}
+.cross::before{left:50%;top:0;bottom:0;width:1px}.cross::after{top:50%;left:0;right:0;height:1px}
+/* Targets and the log. */
+table{width:100%;border-collapse:collapse}
+td{padding:.2rem .3rem;border-bottom:1px solid var(--raised);vertical-align:middle}
+td.id{color:var(--dim);font-size:.85rem;white-space:nowrap}
+td.n{text-align:right;color:var(--blue)}
+td.c{text-align:right;color:var(--dim);white-space:nowrap}
+.bar{height:.35rem;background:var(--raised);margin-top:.2rem}
+.bar i{display:block;height:100%;background:var(--blue);box-shadow:var(--glow)}
+tr.click{cursor:pointer}
+tr.click:hover td{background:var(--raised);color:var(--warn)}
+#log{max-height:13rem;overflow:hidden;font-size:.85rem;color:var(--dim)}
+#log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#log b{color:var(--blue);font-weight:normal}
+#log em{color:var(--violet);font-style:normal}
+/* The archive. */
+#strip{grid-column:1/-1}
+#feedbox{grid-row:span 2}
+#search{display:flex;gap:.6rem;align-items:center;margin-bottom:.7rem;flex-wrap:wrap}
+#search label{color:var(--violet);letter-spacing:.14em}
+input{background:#0c0e12;color:var(--warn);border:1px solid var(--border);font:inherit;padding:.3rem .5rem;min-width:15rem;caret-color:var(--blue)}
+input::placeholder{color:var(--dim)}
+input:focus{outline:1px solid var(--blue);box-shadow:var(--glow)}
+button{background:var(--raised);color:var(--blue);border:1px solid var(--border);font:inherit;padding:.3rem .7rem;cursor:pointer;letter-spacing:.1em}
+button:hover{border-color:var(--blue);box-shadow:var(--glow)}
+#result{color:var(--warn)}
+#thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(11rem,1fr));gap:.6rem}
+.thumb{position:relative;background:#000;border:1px solid var(--border);cursor:pointer;padding:0;text-align:left;color:var(--text);font:inherit}
+.thumb:hover,.thumb.on{border-color:var(--blue);box-shadow:var(--glow)}
+.thumb img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;filter:grayscale(.35) contrast(1.05)}
+.thumb:hover img,.thumb.on img{filter:none}
+.thumb .no{position:absolute;top:.2rem;left:.3rem;font-size:.75rem;color:var(--blue);background:rgba(17,19,24,.7);padding:0 .25rem}
+.thumb div{padding:.25rem .4rem;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thumb .t{color:var(--violet)}
+.empty{color:var(--dim)}
+#more{margin-top:.7rem}
+nav{display:flex;gap:.3rem}
+nav a{color:var(--dim);text-decoration:none;letter-spacing:.14em;padding:.25rem .7rem;border:1px solid transparent}
+nav a:hover{color:var(--text);border-color:var(--border)}
+nav a.on{color:var(--blue);border-color:var(--blue);box-shadow:var(--glow);text-shadow:var(--glow)}
+.tab[hidden]{display:none!important}
+#live{padding:1rem}
+#live .feed{aspect-ratio:16/9;max-height:calc(100vh - 9rem);margin:0 auto}
+#live iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+#live .note{color:var(--dim);margin-top:.5rem;letter-spacing:.1em}
+footer{padding:.4rem 1rem 1rem;color:var(--dim);font-size:.8rem;letter-spacing:.2em;text-align:center}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>LIDLESS<span>EYE</span></h1>
+  <span class="rec up">rec</span>
+  <nav class="up"><a href="#live" id="t-live">live feed</a><a href="#watch" id="t-watch">watch</a></nav>
+  <span class="meta up">observation node 01 · cam-01 rooftop</span>
+  <span class="meta up" id="status">acquiring</span>
+  <span class="clock" id="clock"></span>
+</header>
+<section id="live" class="tab" hidden>
+  <div class="feed">
+    <iframe id="cam" title="lidlesseye's live picture" allow="autoplay; fullscreen"></iframe>
+    <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+    <span class="hud tl up">cam-01 · live</span>
+    <span class="hud tr up" id="liveclock"></span>
+  </div>
+  <div class="note up">live · about 2 s behind · the camera's own player (/cam/)</div>
+</section>
+<main id="watch" class="tab">
+  <section id="feedbox">
+    <h2 class="up" id="viewtitle">last change detected</h2>
+    <div class="feed">
+      <img id="frame" alt="the newest processed frame, with what was found marked">
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <span class="cross"></span>
+      <span class="hud tl up" id="hudcam">cam-01</span>
+      <span class="hud tr up" id="hudtime"></span>
+      <span class="hud bl up" id="hudtrack"></span>
+      <span class="hud br up" id="hudchange"></span>
+    </div>
+  </section>
+  <section>
+    <h2 class="up">targets acquired</h2>
+    <table id="inview"></table>
+    <h2 class="up" style="margin-top:1.1rem">event log</h2>
+    <div id="log"></div>
+  </section>
+  <section>
+    <h2 class="up">subjects · last 24h</h2>
+    <table id="day"></table>
+  </section>
+  <section id="strip">
+    <div id="search">
+      <label class="up" for="q">query subject database &gt;</label>
+      <input id="q" placeholder="person, bird, cat..." list="known" autocomplete="off" spellcheck="false">
+      <datalist id="known"></datalist>
+      <button id="clear" class="up">all captures</button>
+      <span id="result" class="up"></span>
+    </div>
+    <h2 class="up">archived captures</h2>
+    <div id="thumbs"></div>
+    <button id="more" class="up">older</button>
+  </section>
+</main>
+<footer class="up">all activity in view is recorded and classified · locals only</footer>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pad = n => String(n).padStart(2, "0");
+const stamp = t => { const d = new Date(t * 1000);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const clock = t => { const d = new Date(t * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const capture = id => "CAP-" + String(id).padStart(5, "0");
+const api = path => fetch(path).then(r => r.ok ? r.json() : null);
+let label = "", oldest = null, pinned = false, logged = new Set();
+
+function tick() { $("clock").textContent = $("liveclock").textContent = stamp(Date.now() / 1000); }
+
+// Two tabs, in the address's #: the live picture (streamed only while it's
+// shown: the camera is a Pi Zero) and the watch console.
+function tab() {
+  const live = location.hash === "#live";
+  $("live").hidden = !live; $("watch").hidden = live;
+  $("t-live").classList.toggle("on", live); $("t-watch").classList.toggle("on", !live);
+  if (live && !$("cam").src.endsWith("/cam/")) $("cam").src = "/cam/";
+  if (!live) $("cam").src = "about:blank";
+}
+window.addEventListener("hashchange", tab);
+tab();
+
+function show(frame) {
+  if (!frame) {
+    $("inview").innerHTML = `<tr><td class="empty">no captures yet: watching</td></tr>`;
+    $("hudtrack").textContent = "standing by"; return;
+  }
+  $("frame").src = "img/" + frame.boxes;
+  $("viewtitle").textContent = pinned ? capture(frame.id) + " · archived" : "last change detected";
+  $("hudcam").textContent = "cam-01 · " + capture(frame.id);
+  $("hudtime").textContent = stamp(frame.at);
+  $("hudtrack").innerHTML = `<span class="r">●</span> tracking ${frame.detections.length} object${frame.detections.length === 1 ? "" : "s"}`;
+  $("hudchange").textContent = `Δ ${Math.round(frame.change * 100)}% of field`;
+  const counts = {};
+  for (const d of frame.detections) {
+    const c = counts[d.label] ||= {n: 0, best: 0};
+    c.n++; c.best = Math.max(c.best, d.confidence);
+  }
+  const rows = Object.entries(counts).sort((a, b) => b[1].n - a[1].n || b[1].best - a[1].best);
+  $("inview").innerHTML = rows.length ? rows.map(([l, c], i) =>
+    `<tr class="click" data-label="${esc(l)}"><td class="id">TGT-${pad(i + 1)}</td>` +
+    `<td>${esc(l)}<div class="bar"><i style="width:${Math.round(c.best * 100)}%"></i></div></td>` +
+    `<td class="n">×${c.n}</td><td class="c">${Math.round(c.best * 100)}%</td></tr>`
+  ).join("") : `<tr><td class="empty">change detected · nothing classified</td></tr>`;
+  document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", +b.dataset.id === frame.id));
+}
+
+function log(frames) {
+  // Oldest first, each put on top, so the newest ends up first.
+  for (const f of [...frames].reverse()) {
+    if (logged.has(f.id)) continue;
+    logged.add(f.id);
+    const names = Object.entries(f.labels).map(([l, n]) => n > 1 ? `${l} ×${n}` : l).join(", ");
+    $("log").insertAdjacentHTML("afterbegin",
+      `<div>[<b>${stamp(f.at).slice(11)}</b>] ${capture(f.id)} Δ${Math.round(f.change * 100)}% · ` +
+      (names ? `<em>${esc(names)}</em>` : "no classification") + `</div>`);
+  }
+  while ($("log").children.length > 40) $("log").lastElementChild.remove();
+}
+
+function thumb(f) {
+  const names = Object.keys(f.labels).slice(0, 4).join(", ") || "unclassified";
+  return `<button class="thumb" data-id="${f.id}"><img loading="lazy" src="img/${esc(f.boxes)}" alt="">` +
+         `<span class="no">${capture(f.id)}</span><div><span class="t">${clock(f.at)}</span> ${esc(names)}</div></button>`;
+}
+
+async function loadFrames(more) {
+  const q = new URLSearchParams({limit: 60});
+  if (label) q.set("label", label);
+  if (more && oldest) q.set("before", oldest);
+  const frames = await api("api/frames?" + q) || [];
+  if (frames.length) oldest = frames[frames.length - 1].at;
+  if (!label && !more) log(frames.slice(0, 20));
+  const html = frames.map(thumb).join("");
+  if (more) $("thumbs").insertAdjacentHTML("beforeend", html);
+  else $("thumbs").innerHTML = html || `<span class="empty">no captures${label ? " of subject: " + esc(label) : ""}</span>`;
+  $("more").hidden = frames.length < 60;
+  if (label && !more) {
+    $("result").textContent = frames.length
+      ? `match: ${frames.length}${frames.length === 60 ? "+" : ""} captures · last seen ${stamp(frames[0].at)}`
+      : "no match";
+  } else if (!label) $("result").textContent = "";
+}
+
+async function loadLabels() {
+  const labels = await api("api/labels?hours=24") || [];
+  $("day").innerHTML = labels.length ? labels.slice(0, 25).map(l =>
+    `<tr class="click" data-label="${esc(l.label)}"><td>${esc(l.label)}</td><td class="n">${l.frames}</td>` +
+    `<td class="c">last ${clock(l.last)}</td></tr>`
+  ).join("") : `<tr><td class="empty">no subjects logged today</td></tr>`;
+  const all = await api("api/labels?hours=2160") || [];
+  $("known").innerHTML = all.map(l => `<option value="${esc(l.label)}">`).join("");
+}
+
+async function refresh() {
+  const latest = await api("api/latest");
+  $("status").textContent = latest ? "last change " + stamp(latest.at).slice(11, 16) : "awaiting first change";
+  if (!pinned) show(latest);
+  await loadLabels();
+  if (!label) await loadFrames(false);
+}
+
+function search(value) {
+  label = value.trim(); oldest = null; $("q").value = label; loadFrames(false);
+}
+
+$("thumbs").addEventListener("click", async e => {
+  const b = e.target.closest(".thumb"); if (!b) return;
+  pinned = true; show(await api("api/frame/" + b.dataset.id));
+  window.scrollTo({top: 0, behavior: "smooth"});
+});
+document.body.addEventListener("click", e => {
+  const r = e.target.closest("tr.click"); if (r) search(r.dataset.label);
+});
+$("frame").addEventListener("click", () => { pinned = false; refresh(); });
+$("q").addEventListener("change", e => search(e.target.value));
+$("clear").addEventListener("click", () => { pinned = false; search(""); refresh(); });
+$("more").addEventListener("click", () => loadFrames(true));
+tick(); setInterval(tick, 1000);
+refresh(); setInterval(refresh, 30000);
+</script>
+</body>
+</html>

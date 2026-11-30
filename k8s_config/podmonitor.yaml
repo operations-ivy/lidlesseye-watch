@@ -1,0 +1,16 @@
+# Prometheus scrapes /metrics (lidless_watch/metrics.py): frames taken by
+# outcome, the last change, and how many objects of each kind are in view.
+# Counts only. The dashboard is dashboard.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: lidlesseye-watch
+  namespace: lidlesseye-watch
+spec:
+  selector:
+    matchLabels:
+      app: lidlesseye-watch
+  podMetricsEndpoints:
+  - port: http
+    path: /metrics
+    interval: 30s

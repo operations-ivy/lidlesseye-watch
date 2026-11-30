@@ -1,0 +1,90 @@
+# The watcher: a frame from lidlesseye every minute, objects named on
+# bricktop's RTX 2060 when the view has changed, and the page in front.
+# One pod: it holds the GPU and the store (bricktop's /srv/ssd2), so Recreate.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lidlesseye-watch
+  namespace: lidlesseye-watch
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: lidlesseye-watch
+  template:
+    metadata:
+      labels:
+        app: lidlesseye-watch
+    spec:
+      # Heavy compute on bricktop (homelab-context working agreements): the
+      # GPU is there, and so is the store.
+      nodeSelector:
+        kubernetes.io/hostname: bricktop
+      tolerations:
+      - {key: chuck.io/amd64, operator: Exists, effect: NoSchedule}
+      runtimeClassName: nvidia
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000  # owns /srv/ssd2/lidlesseye-watch on bricktop
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: watch
+        image: whitepatrick/lidlesseye-watch
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: STREAM
+          value: rtsp://lidlesseye:8554/cam
+        - name: DATA
+          value: /data
+        - name: INTERVAL
+          value: "60"
+        - name: THRESHOLD
+          value: "0.05"
+        - name: KEEP_DAYS
+          value: "30"
+        - name: TZ
+          value: America/New_York
+        - name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: "http://otel-collector-opentelemetry-collector.monitoring.svc.cluster.local:4317"
+        - name: LOG_FORMAT
+          value: json
+        readinessProbe:
+          httpGet: {path: /health, port: http}
+        livenessProbe:
+          httpGet: {path: /health, port: http}
+          periodSeconds: 30
+        # Loading PyTorch and the model takes a while on the first start.
+        startupProbe:
+          httpGet: {path: /health, port: http}
+          periodSeconds: 10
+          failureThreshold: 30
+        volumeMounts:
+        - name: data
+          mountPath: /data
+        - name: tmp
+          mountPath: /tmp
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 250m, memory: 1Gi}
+          limits: {cpu: "4", memory: 6Gi, nvidia.com/gpu: 1}
+      volumes:
+      - name: data
+        hostPath:
+          path: /srv/ssd2/lidlesseye-watch
+          type: Directory
+      - name: tmp
+        emptyDir:
+          sizeLimit: 1Gi
