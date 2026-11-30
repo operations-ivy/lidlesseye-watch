@@ -1,0 +1,167 @@
+"""Processed frames and what was found in them, on disk.
+
+Under DATA: frames/<date>/<HHMMSS>.jpg (the frame as it came) and
+<HHMMSS>.boxes.jpg (with the detections drawn), local time, and watch.db
+(SQLite) indexing both: a row per frame, a row per detection, so the page can
+ask "every frame with a cat in it". Days older than keep_days are dropped.
+"""
+
+from __future__ import annotations
+
+import shutil
+import sqlite3
+import time
+from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+
+from .detect import Detection
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS frames (
+    id INTEGER PRIMARY KEY,
+    at REAL NOT NULL,           -- unix time the frame was taken
+    change REAL NOT NULL,       -- share of the view that changed (change.py)
+    image TEXT NOT NULL,        -- paths under DATA/frames
+    boxes TEXT NOT NULL,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS frames_at ON frames (at);
+CREATE TABLE IF NOT EXISTS detections (
+    frame_id INTEGER NOT NULL REFERENCES frames (id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    x1 INTEGER NOT NULL, y1 INTEGER NOT NULL, x2 INTEGER NOT NULL, y2 INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS detections_label ON detections (label COLLATE NOCASE, frame_id);
+CREATE INDEX IF NOT EXISTS detections_frame ON detections (frame_id);
+"""
+JPEG_QUALITY = 85
+
+
+class Store:
+    """The frames folder and watch.db under one root; safe to use from several threads."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.images = root / "frames"
+        self.images.mkdir(parents=True, exist_ok=True)
+        with self._db() as db:
+            db.execute("PRAGMA journal_mode = WAL")  # kept in the file: once is enough
+            db.executescript(SCHEMA)
+
+    @contextmanager
+    def _db(self) -> Iterator[sqlite3.Connection]:
+        """A connection per use: the watcher and the page's threads each get their own."""
+        db = sqlite3.connect(self.root / "watch.db", timeout=30)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    # ------------------------------------------------------------ writing
+    def add(self, at: float, change: float, frame: np.ndarray, boxes: np.ndarray,
+            detections: list[Detection]) -> int:
+        stamp = time.localtime(at)
+        day = time.strftime("%Y-%m-%d", stamp)
+        name = time.strftime("%H%M%S", stamp)
+        (self.images / day).mkdir(exist_ok=True)
+        image, drawn = f"{day}/{name}.jpg", f"{day}/{name}.boxes.jpg"
+        for rel, picture in ((image, frame), (drawn, boxes)):
+            ok, jpeg = cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+            if not ok:
+                raise ValueError(f"couldn't encode {rel}")
+            part = self.images / f"{rel}.part"
+            part.write_bytes(jpeg.tobytes())
+            part.replace(self.images / rel)
+        height, width = frame.shape[:2]
+        with self._db() as db:
+            frame_id = db.execute("INSERT INTO frames (at, change, image, boxes, width, height) VALUES (?, ?, ?, ?, ?, ?)",
+                                  (at, change, image, drawn, width, height)).lastrowid
+            if frame_id is None:
+                raise RuntimeError("the frame wasn't stored")
+            db.executemany("INSERT INTO detections VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           [(frame_id, d.label, d.confidence, *d.box) for d in detections])
+            return frame_id
+
+    def prune(self, keep_days: int, now: float | None = None) -> int:
+        """Drop frames older than keep_days, and their day folders. How many frames went."""
+        cutoff = (time.time() if now is None else now) - keep_days * 86400
+        with self._db() as db:
+            gone = db.execute("DELETE FROM frames WHERE at < ?", (cutoff,)).rowcount
+        oldest = date.fromtimestamp(cutoff)
+        for day in self.images.iterdir():
+            try:
+                when = date.fromisoformat(day.name)
+            except ValueError:
+                continue  # only the day folders this store made
+            if day.is_dir() and when < oldest:
+                shutil.rmtree(day)
+        return gone
+
+    # ------------------------------------------------------------ reading
+    def path(self, rel: str) -> Path | None:
+        """A stored image's file, or None for anything outside frames/."""
+        path = (self.images / rel).resolve()
+        return path if path.is_file() and path.is_relative_to(self.images.resolve()) else None
+
+    def latest_image(self) -> Path | None:
+        with self._db() as db:
+            row = db.execute("SELECT image FROM frames ORDER BY at DESC LIMIT 1").fetchone()
+        return self.path(row["image"]) if row else None
+
+    def frame(self, frame_id: int) -> dict[str, Any] | None:
+        with self._db() as db:
+            row = db.execute("SELECT * FROM frames WHERE id = ?", (frame_id,)).fetchone()
+            if row is None:
+                return None
+            found = db.execute("SELECT label, confidence, x1, y1, x2, y2 FROM detections WHERE frame_id = ? "
+                               "ORDER BY confidence DESC", (frame_id,)).fetchall()
+        return {**dict(row), "detections": [
+            {"label": d["label"], "confidence": d["confidence"], "box": [d["x1"], d["y1"], d["x2"], d["y2"]]}
+            for d in found]}
+
+    def latest(self) -> dict[str, Any] | None:
+        with self._db() as db:
+            row = db.execute("SELECT id FROM frames ORDER BY at DESC LIMIT 1").fetchone()
+        return self.frame(row["id"]) if row else None
+
+    def frames(self, limit: int = 60, before: float | None = None, label: str | None = None) -> list[dict[str, Any]]:
+        """The newest frames (before a time, with a label), each with its labels counted."""
+        where, args = [], []
+        if before is not None:
+            where.append("f.at < ?")
+            args.append(before)
+        if label:
+            where.append("f.id IN (SELECT frame_id FROM detections WHERE label = ? COLLATE NOCASE)")
+            args.append(label)
+        sql = ("SELECT f.id, f.at, f.change, f.image, f.boxes FROM frames f"
+               + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY f.at DESC LIMIT ?")
+        with self._db() as db:
+            rows = db.execute(sql, (*args, limit)).fetchall()
+            labels: defaultdict[int, dict[str, int]] = defaultdict(dict)
+            if rows:
+                marks = ",".join("?" * len(rows))
+                for c in db.execute(f"SELECT frame_id, label, COUNT(*) AS n FROM detections WHERE frame_id IN ({marks}) "
+                                    "GROUP BY frame_id, label ORDER BY n DESC, label", [r["id"] for r in rows]):
+                    labels[c["frame_id"]][c["label"]] = c["n"]
+        return [{**dict(row), "labels": labels[row["id"]]} for row in rows]
+
+    def labels(self, since: float) -> list[dict[str, Any]]:
+        """Every label seen since a time: in how many frames, and when last."""
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT d.label, COUNT(DISTINCT f.id) AS frames, MAX(f.at) AS last FROM detections d "
+                "JOIN frames f ON f.id = d.frame_id WHERE f.at >= ? GROUP BY d.label ORDER BY frames DESC, d.label",
+                (since,)).fetchall()
+        return [dict(r) for r in rows]

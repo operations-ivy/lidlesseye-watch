@@ -1,0 +1,96 @@
+"""The page and its API (stdlib http.server, brick-observe's metrics and spans).
+
+    GET /                          the page (static/index.html)
+    GET /api/latest                the newest processed frame and its detections
+    GET /api/frames?label=&before=&limit=
+                                   processed frames, newest first, labels counted
+    GET /api/frame/<id>            one frame and its detections
+    GET /api/labels?hours=24       each label seen: in how many frames, when last
+    GET /img/<date>/<file>.jpg     a stored image
+    GET /metrics, /health
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import brick_observe
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+
+from .store import Store
+
+PAGE = files("lidless_watch").joinpath("static/index.html").read_bytes()
+MAX_LIMIT = 500
+# Routes with a part that varies, as brick-observe labels them (bounded series).
+ROUTE_PREFIXES = {"/api/frame/": "/api/frame/<id>", "/img/": "/img/<path>"}
+
+
+def number(value: str | None, default: float, low: float, high: float) -> float:
+    """A query parameter as a number within [low, high]; default if missing or not a finite number."""
+    try:
+        got = float(value) if value is not None else default
+    except ValueError:
+        return default
+    return min(max(got, low), high) if math.isfinite(got) else default
+
+
+def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
+    class Handler(brick_observe.httpserver.Observed, BaseHTTPRequestHandler):
+        routes = {"/", "/api/latest", "/api/frames", "/api/labels"}
+
+        def _brick_observe_route(self) -> str:
+            path = urlsplit(self.path).path
+            for prefix, route in ROUTE_PREFIXES.items():
+                if path.startswith(prefix):
+                    return route
+            return super()._brick_observe_route()
+
+        def log_message(self, fmt: str, *args: object) -> None:
+            pass  # brick-observe logs each request
+
+        def _send(self, code: int, body: bytes, ctype: str, cache: str = "no-store") -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, value: Any, code: int = 200) -> None:
+            self._send(code, json.dumps(value).encode(), "application/json")
+
+        def do_GET(self) -> None:
+            url = urlsplit(self.path)
+            q = {k: v[-1] for k, v in parse_qs(url.query).items()}
+            path = url.path
+            if path == "/health":
+                self._send(200, b"ok", "text/plain")
+            elif path == "/metrics":
+                self._send(200, generate_latest(), CONTENT_TYPE_LATEST)
+            elif path == "/":
+                self._send(200, PAGE, "text/html; charset=utf-8")
+            elif path == "/api/latest":
+                self._json(store.latest())
+            elif path == "/api/frames":
+                before = number(q["before"], 0, 0, 1e12) if "before" in q else None
+                self._json(store.frames(int(number(q.get("limit"), 60, 1, MAX_LIMIT)), before or None,
+                                        q.get("label") or None))
+            elif path == "/api/labels":
+                hours = number(q.get("hours"), 24, 1, 24 * 90)
+                self._json(store.labels(time.time() - hours * 3600))
+            elif m := re.fullmatch(r"/api/frame/(\d+)", path):
+                found = store.frame(int(m[1]))
+                self._json(found, 200 if found else 404)
+            elif path.startswith("/img/") and (img := store.path(path.removeprefix("/img/"))) is not None:
+                self._send(200, img.read_bytes(), "image/jpeg", "max-age=86400, immutable")
+            else:
+                self._send(404, b"not found", "text/plain")
+
+    return ThreadingHTTPServer((host, port), Handler)
