@@ -24,6 +24,14 @@ phone.
    of object (person, bird, squirrel, cat, car, tree, ...), at 1280 pixels on
    the long side, confidence 0.3 and up. A detector finds *things*; a surface
    that fills the view (the roof in front of the camera) isn't one.
+   **Tiles** (`tiles.py`): the frame is also cut into eight overlapping
+   640-pixel tiles, each seen by the model at 1280, so a small, far-off
+   object gets three times the pixels it gets in the whole frame. A box a
+   tile cuts off is dropped (the overlap means a neighbouring tile sees that
+   object whole), and duplicates are merged: of two boxes with the same
+   label, the less confident goes when they mostly overlap or it lies mostly
+   inside the other. Warm on the 2060: 0.10 s for the whole frame, 1.45 s
+   with the tiles.
 4. **Kept** (`store.py`): `/data/frames/<date>/<HHMMSS>.jpg` and
    `.boxes.jpg`, indexed in SQLite (`/data/watch.db`), 30 days.
 5. **Shown** (`web.py`, `static/index.html`): the last change with its
@@ -42,8 +50,20 @@ phone.
 | `NOISE` | `24` | grey levels a cell must move to count |
 | `MIN_CONFIDENCE` | `0.3` | weaker detections are dropped |
 | `IMAGE_SIZE` | `1280` | the long side the model sees |
+| `TILE` | `640` | tiles' side in frame pixels; `0` turns tiling off |
+| `TILE_OVERLAP` | `160` | pixels neighbouring tiles share at least |
+| `TILE_IMAGE_SIZE` | `1280` | the side the model sees a tile at |
 | `KEEP_DAYS` | `30` | |
 | `PORT` | `8080` | |
+
+## Does tiling help?
+
+`python -m lidless_watch.compare [DAY ...]` runs the whole frame alone and
+the whole frame plus tiles on frames already kept, and prints what tiling
+added or lost on each, with the totals and the time per frame. Run it in the
+pod, where the model and the GPU are:
+
+    kubectl -n lidlesseye-watch exec deploy/lidlesseye-watch -- python -m lidless_watch.compare 2026-12-01
 
 ## Metrics
 

@@ -3,8 +3,9 @@
 The model is YOLOv8x trained on Open Images V7: 600 kinds of object (person,
 bird, squirrel, tree, roof, car, cat, ...), the broadest list a dependable
 detector has. It runs on bricktop's RTX 2060 (CUDA), or on the CPU anywhere
-else, slowly. Ultralytics and PyTorch are imported only when a Detector is
-made: the tests use a stand-in.
+else, slowly. Besides the whole frame, it can look at overlapping tiles of
+it, so small, far-off things get more pixels (tiles.py). Ultralytics and
+PyTorch are imported only when a Detector is made: the tests use a stand-in.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
+
+from . import tiles
 
 # The theme's accent blue and background (homelab-context docs/theme.md), as BGR.
 BOX = (225, 159, 62)
@@ -28,7 +31,8 @@ class Detection:
 
 
 class Detector:
-    def __init__(self, weights: str, min_confidence: float = 0.3, size: int = 1280, device: str | None = None):
+    def __init__(self, weights: str, min_confidence: float = 0.3, size: int = 1280, tile: int = 0,
+                 tile_overlap: int = 160, tile_size: int = 1280, device: str | None = None):
         # Ultralytics writes its settings under its config dir: somewhere
         # writable on a read-only root filesystem.
         os.environ.setdefault("YOLO_CONFIG_DIR", "/tmp/ultralytics")
@@ -40,9 +44,21 @@ class Detector:
         self.model = YOLO(weights)
         self.min_confidence = min_confidence
         self.size = size  # the long side the model sees: 1280 keeps small, far things
+        self.tile = tile  # the tiles' side in frame pixels; 0: the whole frame only
+        self.tile_overlap = tile_overlap  # at least this many pixels shared by neighbouring tiles
+        self.tile_size = tile_size  # the side the model sees a tile at: 640 at 1280 is twice the detail
 
     def __call__(self, frame: np.ndarray) -> list[Detection]:
-        [result] = self.model.predict(frame, conf=self.min_confidence, imgsz=self.size,
+        found = self.predict(frame, self.size)
+        if not self.tile:
+            return found
+        in_tiles = tiles.detect(lambda part: self.predict(part, self.tile_size), frame, self.tile,
+                                self.tile_overlap)
+        return tiles.merge(found + in_tiles)
+
+    def predict(self, image: np.ndarray, size: int) -> list[Detection]:
+        """What the model finds in image, seen with size pixels on its long side."""
+        [result] = self.model.predict(image, conf=self.min_confidence, imgsz=size,
                                       device=self.device, verbose=False)
         boxes = result.boxes
         found = []
