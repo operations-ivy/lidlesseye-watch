@@ -49,6 +49,8 @@ spec:
           value: "60"
         - name: THRESHOLD
           value: "0.05"
+        - name: TILE  # 0: the whole frame only (tiles.py)
+          value: "640"
         - name: KEEP_DAYS
           value: "30"
         - name: TZ

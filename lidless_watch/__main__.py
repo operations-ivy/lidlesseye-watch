@@ -10,6 +10,9 @@ Settings from the environment (k8s_config/watch-deployment.yaml):
     NOISE       grey levels a cell must move to count as changed (24)
     MIN_CONFIDENCE  detections below this are dropped (0.3)
     IMAGE_SIZE  the long side the model sees (1280)
+    TILE        also look at tiles this many pixels square (640; 0: off)
+    TILE_OVERLAP    pixels neighbouring tiles share at least (160)
+    TILE_IMAGE_SIZE the side the model sees a tile at (1280)
     KEEP_DAYS   days of processed frames kept (30)
     PORT        the page's port (8080)
 """
@@ -38,9 +41,8 @@ def main() -> None:
                         noise=int(env("NOISE", "24")), keep_days=int(env("KEEP_DAYS", "30")))
     from .detect import Detector  # PyTorch: seconds to import, so after the cheap parts
 
-    detector = Detector(env("WEIGHTS", "/models/yolov8x-oiv7.pt"), float(env("MIN_CONFIDENCE", "0.3")),
-                        int(env("IMAGE_SIZE", "1280")))
-    log.info("model loaded", device=detector.device)
+    detector = Detector.from_env()
+    log.info("model loaded", device=detector.device, tile=detector.tile)
     watcher = Watcher(partial(grab, env("STREAM", "rtsp://lidlesseye:8554/cam")), detector, store, settings)
     stop = threading.Event()
     threading.Thread(target=watcher.run, args=(stop,), name="watch", daemon=True).start()
