@@ -41,9 +41,7 @@ def main() -> None:
                         noise=int(env("NOISE", "24")), keep_days=int(env("KEEP_DAYS", "30")))
     from .detect import Detector  # PyTorch: seconds to import, so after the cheap parts
 
-    detector = Detector(env("WEIGHTS", "/models/yolov8x-oiv7.pt"), float(env("MIN_CONFIDENCE", "0.3")),
-                        int(env("IMAGE_SIZE", "1280")), int(env("TILE", "640")), int(env("TILE_OVERLAP", "160")),
-                        int(env("TILE_IMAGE_SIZE", "1280")))
+    detector = Detector.from_env()
     log.info("model loaded", device=detector.device, tile=detector.tile)
     watcher = Watcher(partial(grab, env("STREAM", "rtsp://lidlesseye:8554/cam")), detector, store, settings)
     stop = threading.Event()

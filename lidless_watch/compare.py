@@ -22,25 +22,22 @@ from .detect import Detector
 
 
 def main(days: list[str]) -> None:
-    env = os.environ.get
-    images = Path(env("DATA", "/data")) / "frames"
-    detector = Detector(env("WEIGHTS", "/models/yolov8x-oiv7.pt"), float(env("MIN_CONFIDENCE", "0.3")),
-                        int(env("IMAGE_SIZE", "1280")), int(env("TILE", "640")) or 640,
-                        int(env("TILE_OVERLAP", "160")), int(env("TILE_IMAGE_SIZE", "1280")))
-    tile = detector.tile
+    images = Path(os.environ.get("DATA", "/data")) / "frames"
+    # Tiled even where the watcher runs with TILE=0: comparing is the point.
+    detector = Detector.from_env(tile=int(os.environ.get("TILE", "640")) or 640)
+    modes = {"whole": lambda frame: detector.predict(frame, detector.size), "tiled": detector}
     paths = sorted(p for day in (days or ["*"]) for p in images.glob(f"{day}/*.jpg") if ".boxes" not in p.name)
-    totals = {"whole": Counter(), "tiled": Counter()}
-    seconds = {"whole": 0.0, "tiled": 0.0}
+    totals = {mode: Counter() for mode in modes}
+    seconds = dict.fromkeys(modes, 0.0)
     if paths and (first := cv2.imread(str(paths[0]))) is not None:
         detector(first)  # loads the model onto the GPU, so the first frame's time isn't the warm-up's
     for path in paths:
         if (frame := cv2.imread(str(path))) is None:
             continue
         counts = {}
-        for mode, size in (("whole", 0), ("tiled", tile)):
-            detector.tile = size
+        for mode, find in modes.items():
             started = time.perf_counter()
-            counts[mode] = Counter(d.label for d in detector(frame))
+            counts[mode] = Counter(d.label for d in find(frame))
             seconds[mode] += time.perf_counter() - started
             totals[mode] += counts[mode]
         gained = counts["tiled"] - counts["whole"]

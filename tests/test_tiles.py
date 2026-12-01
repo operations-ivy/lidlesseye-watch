@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from lidless_watch import tiles
 from lidless_watch.detect import Detection
@@ -14,12 +15,14 @@ def test_a_frame_smaller_than_a_tile_is_one_tile():
     assert tiles.tiles(500, 300, 640, 160) == [(0, 0, 500, 300)]
 
 
-def test_a_box_on_an_inner_tile_edge_is_cut_off_but_not_on_the_frame_edge():
-    tile = (480, 0, 1120, 640)
-    assert tiles.cut_off((1000, 100, 1120, 200), tile, 1920, 1080)  # the tile's right edge, inside the frame
-    assert tiles.cut_off((600, 500, 700, 640), tile, 1920, 1080)  # its bottom edge
-    assert not tiles.cut_off((600, 0, 700, 100), tile, 1920, 1080)  # its top edge is the frame's
-    assert not tiles.cut_off((600, 100, 700, 200), tile, 1920, 1080)
+@pytest.mark.parametrize(("box", "cut"), [
+    ((1000, 100, 1120, 200), True),  # the tile's right edge, inside the frame
+    ((600, 500, 700, 640), True),  # its bottom edge
+    ((600, 0, 700, 100), False),  # its top edge is the frame's
+    ((600, 100, 700, 200), False),  # clear of every edge
+])
+def test_a_box_on_an_inner_tile_edge_is_cut_off_but_not_on_the_frame_edge(box, cut):
+    assert tiles.cut_off(box, (480, 0, 1120, 640), 1920, 1080) is cut
 
 
 class TilePredictor:

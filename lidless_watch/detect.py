@@ -11,6 +11,7 @@ PyTorch are imported only when a Detector is made: the tests use a stand-in.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import cv2
@@ -47,6 +48,17 @@ class Detector:
         self.tile = tile  # the tiles' side in frame pixels; 0: the whole frame only
         self.tile_overlap = tile_overlap  # at least this many pixels shared by neighbouring tiles
         self.tile_size = tile_size  # the side the model sees a tile at: 640 at 1280 is twice the detail
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] = os.environ, tile: int | None = None) -> Detector:
+        """A Detector set up from the environment (__main__.py lists the
+        settings); tile, if given, in place of TILE."""
+        return cls(env.get("WEIGHTS", "/models/yolov8x-oiv7.pt"),
+                   min_confidence=float(env.get("MIN_CONFIDENCE", "0.3")),
+                   size=int(env.get("IMAGE_SIZE", "1280")),
+                   tile=int(env.get("TILE", "640")) if tile is None else tile,
+                   tile_overlap=int(env.get("TILE_OVERLAP", "160")),
+                   tile_size=int(env.get("TILE_IMAGE_SIZE", "1280")))
 
     def __call__(self, frame: np.ndarray) -> list[Detection]:
         found = self.predict(frame, self.size)

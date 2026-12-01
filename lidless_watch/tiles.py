@@ -61,7 +61,7 @@ def detect(predict: Callable[[np.ndarray], list[Detection]], frame: np.ndarray, 
     """What predict finds in each tile of frame, in frame pixels, without the
     boxes a tile cut off."""
     height, width = frame.shape[:2]
-    found = []
+    found: list[Detection] = []
     for tile in tiles(width, height, size, overlap):
         x1, y1, x2, y2 = tile
         for d in predict(frame[y1:y2, x1:x2]):
@@ -78,6 +78,7 @@ def area(box: Box) -> int:
 
 
 def intersection(a: Box, b: Box) -> int:
+    """The area two boxes share (0 if they don't meet)."""
     return area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
 
 
