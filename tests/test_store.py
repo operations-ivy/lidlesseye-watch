@@ -1,4 +1,6 @@
+import sqlite3
 import time
+from contextlib import closing
 from dataclasses import replace
 
 import numpy as np
@@ -92,21 +94,29 @@ def test_old_sightings_are_pruned(store):
     assert store.sightings() == []
 
 
-def test_sightings_keep_their_contrast_and_old_databases_gain_the_columns(tmp_path):
-    import sqlite3
+@pytest.fixture
+def old_db(tmp_path):
+    """A 0.3.1 database: a sightings table without the contrast columns, and one row."""
+    with closing(sqlite3.connect(tmp_path / "watch.db")) as db, db:
+        db.executescript(
+            "CREATE TABLE sightings (id INTEGER PRIMARY KEY, start REAL NOT NULL, end REAL NOT NULL,"
+            " zone TEXT NOT NULL, label TEXT NOT NULL, probability REAL NOT NULL, accepted INTEGER NOT NULL,"
+            " frames INTEGER NOT NULL, travel REAL NOT NULL, speed REAL NOT NULL, straightness REAL NOT NULL,"
+            " area INTEGER NOT NULL, x1 INTEGER NOT NULL, y1 INTEGER NOT NULL, x2 INTEGER NOT NULL,"
+            " y2 INTEGER NOT NULL, scores TEXT NOT NULL, crop TEXT NOT NULL, image TEXT);"
+            "INSERT INTO sightings VALUES (1, 1, 2, 'sky', 'Bird', 0.8, 1, 5, 1, 1, 1, 4, 0, 0, 2, 2, '{}',"
+            " 'c.jpg', NULL);")
+    return tmp_path
 
-    db = sqlite3.connect(tmp_path / "watch.db")  # a 0.3.1 table, without the contrast columns
-    db.executescript(
-        "CREATE TABLE sightings (id INTEGER PRIMARY KEY, start REAL NOT NULL, end REAL NOT NULL, zone TEXT NOT NULL,"
-        " label TEXT NOT NULL, probability REAL NOT NULL, accepted INTEGER NOT NULL, frames INTEGER NOT NULL,"
-        " travel REAL NOT NULL, speed REAL NOT NULL, straightness REAL NOT NULL, area INTEGER NOT NULL,"
-        " x1 INTEGER NOT NULL, y1 INTEGER NOT NULL, x2 INTEGER NOT NULL, y2 INTEGER NOT NULL, scores TEXT NOT NULL,"
-        " crop TEXT NOT NULL, image TEXT);"
-        "INSERT INTO sightings VALUES (1, 1, 2, 'sky', 'Bird', 0.8, 1, 5, 1, 1, 1, 4, 0, 0, 2, 2, '{}', 'c.jpg', NULL);")
-    db.commit()
-    db.close()
-    store = Store(tmp_path)
-    assert store.sighting(1)["contrast"] is None
+
+def test_an_old_database_gains_the_contrast_columns(old_db):
+    store = Store(old_db)
+    old = store.sighting(1)
+    assert old["label"] == "Bird"
+    assert old["contrast"] is None and old["max_contrast"] is None
+
+
+def test_sightings_keep_their_contrast(store):
     new = store.add_sighting(replace(sighting(time.time()), contrast=31.0, max_contrast=44.0), CROP, scene())
     got = store.sighting(new)
     assert (got["contrast"], got["max_contrast"]) == (31.0, 44.0)
