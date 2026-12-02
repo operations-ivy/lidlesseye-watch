@@ -32,7 +32,7 @@ class Detection:
 
 
 class Detector:
-    def __init__(self, weights: str, min_confidence: float = 0.3, size: int = 1280, tile: int = 0,
+    def __init__(self, weights: str, min_confidence: float = 0.25, size: int = 1280, tile: int = 0,
                  tile_overlap: int = 160, tile_size: int = 1280, device: str | None = None):
         # Ultralytics writes its settings under its config dir: somewhere
         # writable on a read-only root filesystem.
@@ -54,7 +54,7 @@ class Detector:
         """A Detector set up from the environment (__main__.py lists the
         settings); tile, if given, in place of TILE."""
         return cls(env.get("WEIGHTS", "/models/yolov8x-oiv7.pt"),
-                   min_confidence=float(env.get("MIN_CONFIDENCE", "0.3")),
+                   min_confidence=float(env.get("MIN_CONFIDENCE", "0.25")),
                    size=int(env.get("IMAGE_SIZE", "1280")),
                    tile=int(env.get("TILE", "640")) if tile is None else tile,
                    tile_overlap=int(env.get("TILE_OVERLAP", "160")),
@@ -99,12 +99,16 @@ def annotate(frame: np.ndarray, detections: list[Detection]) -> np.ndarray:
     scale = max(out.shape[1] / 1920, 0.5)
     thick = max(round(2 * scale), 1)
     for d in detections:
-        x1, y1, *_ = d.box
         brackets(out, d.box, thick)
-        text = f"{d.label.upper()} {d.confidence:.0%}"
-        (w, h), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.6 * scale, thick)
-        top = max(y1 - h - base - 4, 0)
-        cv2.rectangle(out, (x1, top), (x1 + w + 6, top + h + base + 4), BOX, -1)
-        cv2.putText(out, text, (x1 + 3, top + h + 2), cv2.FONT_HERSHEY_SIMPLEX, 0.6 * scale, INK, thick,
-                    cv2.LINE_AA)
+        label_tag(out, d.box, f"{d.label.upper()} {d.confidence:.0%}", scale, thick)
     return out
+
+
+def label_tag(out: np.ndarray, box: tuple[int, int, int, int], text: str, scale: float, thick: int) -> None:
+    """text on a filled tag above box's top left corner."""
+    x1, y1, *_ = box
+    (w, h), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.6 * scale, thick)
+    x1 = min(max(x1, 0), out.shape[1] - w - 6)
+    top = max(y1 - h - base - 4, 0)
+    cv2.rectangle(out, (x1, top), (x1 + w + 6, top + h + base + 4), BOX, -1)
+    cv2.putText(out, text, (x1 + 3, top + h + 2), cv2.FONT_HERSHEY_SIMPLEX, 0.6 * scale, INK, thick, cv2.LINE_AA)

@@ -16,6 +16,14 @@ resources:
   - podmonitor.yaml
   - dashboard.yaml
 
+# The zones and classes (watch.yaml, lidless_watch/config.py). The generated
+# name carries a hash of the file, so editing it rolls the pod.
+configMapGenerator:
+  - name: lidlesseye-watch-config
+    namespace: lidlesseye-watch
+    files:
+      - watch.yaml
+
 images:
   - name: whitepatrick/lidlesseye-watch
-    newTag: 0.2.0
+    newTag: 0.3.1

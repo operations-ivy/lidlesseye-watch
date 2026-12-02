@@ -9,7 +9,7 @@ import pytest
 from lidless_watch.detect import annotate
 from lidless_watch.store import Store
 from lidless_watch.web import make_server
-from tests.helpers import FakeDetector, scene
+from tests.helpers import FakeDetector, scene, sighting
 
 
 @pytest.fixture
@@ -21,6 +21,9 @@ def site(tmp_path):
     found = FakeDetector()(frame)
     store.add(now - 60, 0.3, frame, annotate(frame, found), found)
     store.add(now, 0.1, frame, frame, [])
+    crop = frame[:112, :112]
+    store.add_sighting(sighting(now - 30, "Airplane"), crop, frame)
+    store.add_sighting(sighting(now - 20, "Sky", accepted=False), crop, None)
     server = make_server(store, "127.0.0.1", 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -55,7 +58,19 @@ def test_search_by_label_and_the_days_labels(site):
     assert {row["label"] for row in get(site + "/api/labels?hours=24")} == {"Person", "Bird"}
 
 
-@pytest.mark.parametrize("path", ["/api/frame/999", "/img/../watch.db", "/img/nope.jpg", "/nowhere"])
+def test_sightings(site):
+    [plane] = get(site + "/api/sightings")
+    assert plane["label"] == "Airplane" and plane["accepted"]
+    assert get(f"{site}/img/{plane['image']}")[:2] == b"\xff\xd8"
+    assert get(f"{site}/api/sighting/{plane['id']}")["scores"] == {"Airplane": 0.8, "Sky": 0.2}
+    [sky] = get(site + "/api/sightings?rejected=1")
+    assert sky["label"] == "Sky" and sky["image"] is None
+    assert get(site + "/api/sightings?label=bird") == []
+    assert [r["label"] for r in get(site + "/api/sighted?hours=24")] == ["Airplane"]
+    assert b"lidless_watch_sightings_total" in get(site + "/metrics")
+
+
+@pytest.mark.parametrize("path", ["/api/frame/999", "/api/sighting/999", "/img/../watch.db", "/img/nope.jpg", "/nowhere"])
 def test_unknown_things_are_404(site, path):
     with pytest.raises(urllib.error.HTTPError) as err:
         get(site + path)

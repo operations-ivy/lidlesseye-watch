@@ -1,10 +1,12 @@
+import queue
+import threading
 import time
 
 from prometheus_client import REGISTRY
 
 from lidless_watch.store import Store
-from lidless_watch.watch import Settings, Watcher
-from tests.helpers import FakeDetector, scene
+from lidless_watch.watch import Settings, Spotter, Watcher
+from tests.helpers import FakeDetector, FakeVerifier, config, frames, scene, track
 
 
 class Camera:
@@ -53,3 +55,58 @@ def test_metrics_show_whats_in_view(tmp_path):
     w.detect = lambda frame: []
     w.step(time.time())
     assert REGISTRY.get_sample_value("lidless_watch_objects", {"label": "Bird"}) is None
+
+
+def test_a_snapshot_keeps_only_what_the_zones_and_verifier_allow(tmp_path):
+    # FakeDetector: a Person (not a class) and two Birds in the sky; the verifier agrees they're birds.
+    w = Watcher(Camera(scene()), FakeDetector(), Store(tmp_path), Settings(), config(), FakeVerifier({"Bird": 0.9}))
+    assert w.step(time.time()) == "processed"
+    [frame] = w.store.frames()
+    assert frame["labels"] == {"Bird": 2}
+    assert REGISTRY.get_sample_value("lidless_watch_dropped_total", {"reason": "class"}) >= 1
+
+
+def test_a_candidate_becomes_a_sighting_or_a_rejection(tmp_path):
+    def plane(i):
+        if 30 <= i < 50:
+            x = 300 + 20 * (i - 30)
+            return x, 200, x + 12, 204
+        return None
+
+    candidates = queue.Queue()
+    spotter = Spotter(config(), candidates)
+    for at, frame in frames(60, plane):
+        spotter(at, frame)
+    spotter.gone()
+    assert candidates.qsize() == 1
+    track = candidates.get()
+    w = Watcher(Camera(), FakeDetector(), Store(tmp_path), Settings(), config(), FakeVerifier({"Airplane": 0.9}))
+    assert w.sight(track) == "sighting"
+    assert track.frame is None  # let go once judged
+    [s] = w.store.sightings()
+    assert s["label"] == "Airplane" and s["image"].endswith(".sighting.jpg")
+    w.verify = FakeVerifier({"Sky": 0.9})
+    track.frame = scene()
+    assert w.sight(track) == "rejected"
+    assert len(w.store.sightings(accepted=False)) == 1
+
+
+def test_candidates_dont_hold_up_the_snapshots(tmp_path):
+    candidates = queue.Queue()
+    for _ in range(50):
+        candidates.put(track())
+    stop = threading.Event()
+    shots = []
+
+    class Counting(Camera):
+        def __call__(self):
+            shots.append(1)
+            stop.set()
+            return None
+
+    w = Watcher(Counting(), FakeDetector(), Store(tmp_path), Settings(interval=60, start_delay=0), config(),
+                FakeVerifier({"Bird": 0.9}), candidates)
+    t = threading.Thread(target=w.run, args=(stop,))
+    t.start()
+    t.join(30)
+    assert shots and not t.is_alive()

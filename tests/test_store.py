@@ -1,10 +1,11 @@
 import time
 
+import numpy as np
 import pytest
 
 from lidless_watch.detect import annotate
 from lidless_watch.store import Store
-from tests.helpers import FakeDetector, scene
+from tests.helpers import FakeDetector, scene, sighting
 
 
 @pytest.fixture
@@ -61,3 +62,30 @@ def test_paths_outside_the_frames_folder_are_refused(store):
     (store.root / "secret.txt").write_text("no")
     assert store.path("../secret.txt") is None
     assert store.path("../watch.db") is None
+
+
+CROP = np.zeros((112, 112, 3), np.uint8)
+
+
+def test_sightings_are_kept_and_found(store):
+    now = time.time()
+    first = store.add_sighting(sighting(now - 100), CROP, scene())
+    store.add_sighting(sighting(now - 50, "Airplane"), CROP, scene())
+    store.add_sighting(sighting(now - 10, "Sky", accepted=False), CROP, None)
+    got = store.sightings()
+    assert [s["label"] for s in got] == ["Airplane", "Bird"]
+    assert got[1]["box"] == [300, 200, 312, 204] and got[1]["scores"] == {"Bird": 0.8, "Sky": 0.2}
+    assert store.path(got[1]["image"]) is not None and store.path(got[1]["crop"]) is not None
+    [rejected] = store.sightings(accepted=False)
+    assert rejected["label"] == "Sky" and rejected["image"] is None
+    assert [s["label"] for s in store.sightings(label="bird")] == ["Bird"]
+    assert [s["label"] for s in store.sightings(before=now - 60)] == ["Bird"]
+    assert store.sighting(first)["label"] == "Bird" and store.sighting(999) is None
+    assert {r["label"]: r["sightings"] for r in store.sighting_labels(now - 3600)} == {"Bird": 1, "Airplane": 1}
+
+
+def test_old_sightings_are_pruned(store):
+    now = time.time()
+    store.add_sighting(sighting(now - 40 * 86400), CROP, scene())
+    store.prune(30, now)
+    assert store.sightings() == []

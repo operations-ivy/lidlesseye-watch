@@ -1,0 +1,136 @@
+# What lidlesseye-watch looks for, and where (lidless_watch/config.py).
+# Mounted at /config/watch.yaml from a ConfigMap (kustomization.yaml), so a
+# change here rolls the pod.
+#
+# Check the zones against the camera after moving it:
+#   kubectl -n lidlesseye-watch exec deploy/lidlesseye-watch -- python -m lidless_watch.zones /tmp/zones.jpg
+#   kubectl -n lidlesseye-watch cp <pod>:/tmp/zones.jpg zones.jpg
+
+# The frame the polygons are drawn on (another size is scaled to it).
+frame: [1920, 1080]
+
+# A motion candidate is a sighting when the verifier gives a target class
+# at least this probability.
+verify_min: 0.4
+
+# The few kinds of thing reported (target: true) and what a crop may be
+# instead. `labels` are the detector's (YOLOv8 on Open Images V7) that count
+# as the class; `prompts` are what the verifier (CLIP) compares a crop with.
+classes:
+  Airplane:
+    target: true
+    labels: [Airplane, Aircraft]
+    prompts:
+      - a photo of an airplane flying in the sky
+      - a distant jet airliner high in the sky
+      - a small propeller plane in the sky
+  Helicopter:
+    target: true
+    labels: [Helicopter]
+    prompts:
+      - a photo of a helicopter flying
+      - a distant helicopter in the sky
+  Drone:
+    target: true
+    prompts:
+      - a small quadcopter drone flying in the sky
+  Balloon:
+    target: true
+    labels: [Balloon]
+    prompts:
+      - a balloon floating in the sky
+  Bird:
+    target: true
+    labels: [Bird, Blue jay, Canary, Duck, Eagle, Falcon, Goose, Magpie, Owl, Parrot, Raven, Sparrow, Swan,
+             Turkey, Woodpecker]
+    prompts:
+      - a photo of a bird flying
+      - a bird flying in the sky
+      - a flock of birds in the sky
+      - a bird perched on a branch
+      - a bird sitting on a roof
+  Squirrel:
+    target: true
+    labels: [Squirrel]
+    prompts:
+      - a photo of a squirrel
+      - a squirrel running along a roof
+      - a squirrel in a tree
+  Cat:
+    target: true
+    labels: [Cat]
+    prompts:
+      - a photo of a cat
+      - a cat on a roof
+  Raccoon:
+    target: true
+    labels: [Raccoon]
+    prompts:
+      - a photo of a raccoon
+      - a raccoon on a roof
+  # Not targets: what a crop often turns out to be. No "insect": on real
+  # crops it took every small squirrel and bird (tested 2026-12-01).
+  Sky:
+    prompts:
+      - an empty blue sky
+      - a patch of clear sky
+      - a grey overcast sky
+      - the night sky
+  Cloud:
+    prompts:
+      - a cloud
+      - clouds in the sky
+  Branches:
+    prompts:
+      - tree branches
+      - leaves on a tree
+      - a bare tree in winter
+      - an evergreen tree
+      - a dead vine
+  Roof:
+    prompts:
+      - a roof
+      - roof shingles
+      - a chimney
+      - a rain gutter
+      - a vent pipe on a roof
+      - twigs and debris on a roof
+  Noise:
+    prompts:
+      - a blurry dark image
+      - video compression noise
+
+# Polygons in the frame's pixels, x right and y down from the top left. Where
+# zones overlap the later one wins. Outside every zone (the near roof in the
+# foreground, the bottom of the frame) nothing is reported.
+zones:
+  # Everything above the roofs: the trees, and the sky between them.
+  trees:
+    polygon: [[0, 0], [1920, 0], [1920, 300], [1500, 460], [1000, 640], [700, 690], [300, 730], [0, 770]]
+    classes: [Bird, Squirrel, Cat, Raccoon]
+    min_confidence: 0.35
+    motion: true
+    min_area: 40
+    max_area: 40000
+    min_travel: 60  # branches sway in place; a squirrel or a bird goes somewhere
+  # Open sky above the tree line.
+  sky:
+    polygon: [[460, 0], [1920, 0], [1920, 300], [1700, 350], [1440, 390], [1290, 400], [1270, 370], [1150, 350],
+              [1080, 390], [1000, 310], [850, 290], [650, 320], [600, 440], [480, 420], [350, 290], [290, 230],
+              [400, 100]]
+    classes: [Airplane, Helicopter, Drone, Balloon, Bird]
+    min_confidence: 0.25
+    motion: true
+    min_area: 4
+    max_area: 20000
+    min_travel: 15
+  # The roof ridges and gutters, where squirrels run and birds land.
+  ridge:
+    polygon: [[300, 690], [1000, 610], [1500, 430], [1920, 280], [1920, 370], [1500, 510], [1000, 720],
+              [700, 850], [300, 780]]
+    classes: [Bird, Squirrel, Cat, Raccoon]
+    min_confidence: 0.35
+    motion: true
+    min_area: 40
+    max_area: 40000
+    min_travel: 40
