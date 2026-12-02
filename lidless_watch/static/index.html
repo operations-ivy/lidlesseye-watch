@@ -247,7 +247,8 @@ function showSighting(s) {
   $("hudtime").textContent = stamp(s.start);
   $("hudtrack").innerHTML = `<span class="r">●</span> ${esc(s.label)} ${Math.round(s.probability * 100)}% · ` +
     `${s.frames} frames · ${(s.end - s.start).toFixed(1)} s`;
-  $("hudchange").textContent = `${Math.round(s.speed)} px/s · straight ${s.straightness.toFixed(2)}`;
+  const clear = s.contrast == null ? "" : ` · contrast ${Math.round(s.contrast)}/${Math.round(s.max_contrast)}`;
+  $("hudchange").textContent = `${Math.round(s.speed)} px/s · straight ${s.straightness.toFixed(2)}${clear}`;
   const rows = Object.entries(s.scores).sort((a, b) => b[1] - a[1]);
   $("inview").innerHTML = rows.map(([l, p], i) =>
     `<tr><td class="id">${i ? "ALT-" + pad(i) : "VERDICT"}</td>` +

@@ -13,6 +13,11 @@ seen for a few frames (or after a minute). A finished track that was seen in
 enough frames and travelled far enough (a branch sways in place; a bird or a
 plane goes somewhere) is a candidate, handed on with the frame where it was
 biggest.
+
+Each blob's contrast is how far its pixels stand out from the background the
+model has learned (the most, in grey levels at the motion scale). It's kept
+with each sighting, to learn what the empty crops have in common
+(lidlesseye-watch#13); it doesn't yet change what's judged.
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ class Blob:
     box: Box  # frame pixels
     area: int  # frame pixels
     zone: Zone
+    contrast: float = 0.0  # grey levels its pixels stand out from the background, at most
 
     @property
     def center(self) -> tuple[float, float]:
@@ -96,27 +102,37 @@ class Motion:
         if self.clean is not None:
             moving = cv2.morphologyEx(moving, cv2.MORPH_OPEN, self.clean)
         moving = cv2.dilate(moving, np.ones((3, 3), np.uint8))
-        count, _, stats, _ = cv2.connectedComponentsWithStats(moving, connectivity=8)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(moving, connectivity=8)
+        if count < 2:
+            return []
+        diff = cv2.absdiff(gray, self.model.getBackgroundImage())
         blobs = []
         s = self.scale
-        for left, top, width, height, area in stats[1:count]:
+        for k, (left, top, width, height, area) in enumerate(stats[1:count], start=1):
             box = (x1 + int(left / s), y1 + int(top / s), x1 + math.ceil((left + width) / s),
                    y1 + math.ceil((top + height) / s))
             blob_area = int(area / (s * s))
             zone = self.zones.zone_at((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
             if zone is not None and zone.motion and zone.min_area <= blob_area <= zone.max_area:
-                blobs.append(Blob(box, blob_area, zone))
+                rows, cols = slice(top, top + height), slice(left, left + width)
+                contrast = float(diff[rows, cols][labels[rows, cols] == k].max())
+                blobs.append(Blob(box, blob_area, zone, contrast))
         return blobs
 
 
 @dataclass
 class Sighted:
-    """One sighting of a track's thing: when, where, how big."""
+    """One sighting of a track's thing: when, where, how big, how clear."""
 
     at: float
     box: Box
     area: int
     zone: Zone
+    contrast: float = 0.0
+
+    @classmethod
+    def of(cls, at: float, blob: Blob) -> Sighted:
+        return cls(at, blob.box, blob.area, blob.zone, blob.contrast)
 
     @property
     def center(self) -> tuple[float, float]:
@@ -143,6 +159,11 @@ class Track:
         if self.best is None:
             raise ValueError(f"track {self.id} has no sightings")
         return self.best.zone
+
+    @property
+    def contrast(self) -> float:
+        """Grey levels it stood out by, where it was clearest."""
+        return max(s.contrast for s in self.seen)
 
     @property
     def start(self) -> float:
@@ -220,14 +241,14 @@ class Tracker:
             matched_tracks.add(ti)
             matched_blobs.add(bi)
             b = blobs[bi]
-            self.tracks[ti].add(Sighted(at, b.box, b.area, b.zone), frame)
+            self.tracks[ti].add(Sighted.of(at, b), frame)
         for ti, track in enumerate(self.tracks):
             if ti not in matched_tracks:
                 track.missed += 1
         for bi, b in enumerate(blobs):
             if bi not in matched_blobs and len(self.tracks) < self.max_tracks:
                 track = Track(next(self.ids))
-                track.add(Sighted(at, b.box, b.area, b.zone), frame)
+                track.add(Sighted.of(at, b), frame)
                 self.tracks.append(track)
         return self._finish(lambda t: t.missed > self.max_missed or at - t.start > self.max_seconds)
 

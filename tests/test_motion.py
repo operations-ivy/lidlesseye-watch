@@ -77,3 +77,17 @@ def test_the_dark_is_judged_more_strictly():
     dark = ((at, (frame // 8).astype(np.uint8)) for at, frame in frames(20))
     _, m, _ = run(dark)
     assert m.dark
+
+
+def test_a_blob_knows_how_far_it_stands_out():
+    def plane(i):
+        if 20 <= i < 40:
+            x = 300 + 20 * (i - 20)
+            return x, 200, x + 12, 204
+        return None
+
+    found, _, _ = run(frames(50, plane))
+    [track] = found
+    # drawn at grey 10 on a background of 40 to 200: it stands out by tens of levels, the noise by a few
+    assert all(s.contrast > 25 for s in track.seen)
+    assert track.contrast == max(s.contrast for s in track.seen)

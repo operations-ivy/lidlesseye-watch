@@ -67,7 +67,9 @@ CREATE TABLE IF NOT EXISTS sightings (
     x1 INTEGER NOT NULL, y1 INTEGER NOT NULL, x2 INTEGER NOT NULL, y2 INTEGER NOT NULL,
     scores TEXT NOT NULL,       -- JSON: each choice's probability
     crop TEXT NOT NULL,         -- paths under DATA/frames
-    image TEXT                  -- the frame with the path drawn; NULL when rejected
+    image TEXT,                 -- the frame with the path drawn; NULL when rejected
+    contrast REAL,              -- grey levels it stood out by in the judged frame; NULL before 0.3.2
+    max_contrast REAL           -- ... and where it was clearest
 );
 CREATE INDEX IF NOT EXISTS sightings_start ON sightings (accepted, start);
 CREATE INDEX IF NOT EXISTS sightings_label ON sightings (label COLLATE NOCASE, start);
@@ -85,6 +87,10 @@ class Store:
         with self._db() as db:
             db.execute("PRAGMA journal_mode = WAL")  # kept in the file: once is enough
             db.executescript(SCHEMA)
+            have = {row["name"] for row in db.execute("PRAGMA table_info(sightings)")}
+            for column in ("contrast", "max_contrast"):  # added in 0.3.2
+                if column not in have:
+                    db.execute(f"ALTER TABLE sightings ADD COLUMN {column} REAL")
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -142,10 +148,11 @@ class Store:
         with self._db() as db:
             sighting_id = db.execute(
                 "INSERT INTO sightings (start, end, zone, label, probability, accepted, frames, travel, speed, "
-                "straightness, area, x1, y1, x2, y2, scores, crop, image) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "straightness, area, x1, y1, x2, y2, scores, crop, image, contrast, max_contrast) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (s.start, s.end, s.zone, s.label, s.probability, int(s.accepted), s.frames, s.travel, s.speed,
-                 s.straightness, s.area, *s.box, json.dumps(s.scores), crop_rel, image_rel)).lastrowid
+                 s.straightness, s.area, *s.box, json.dumps(s.scores), crop_rel, image_rel, s.contrast,
+                 s.max_contrast)).lastrowid
         if sighting_id is None:
             raise RuntimeError("the sighting wasn't stored")
         return sighting_id

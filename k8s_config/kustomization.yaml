@@ -26,4 +26,4 @@ configMapGenerator:
 
 images:
   - name: whitepatrick/lidlesseye-watch
-    newTag: 0.4.0
+    newTag: 0.4.1
