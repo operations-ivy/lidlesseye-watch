@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import cv2
@@ -139,7 +140,8 @@ class Track:
 
     @property
     def zone(self) -> Zone:
-        assert self.best is not None
+        if self.best is None:
+            raise ValueError(f"track {self.id} has no sightings")
         return self.best.zone
 
     @property
@@ -165,7 +167,8 @@ class Track:
     @property
     def straightness(self) -> float:
         """1 for a straight line (a plane), lower for a wandering path (a bird)."""
-        return self.travel / self.path if self.path else 0.0
+        path = self.path
+        return self.travel / path if path else 0.0
 
     @property
     def speed(self) -> float:
@@ -232,9 +235,12 @@ class Tracker:
         """Finish every track (the stream dropped)."""
         return self._finish(lambda t: True)
 
-    def _finish(self, done) -> list[Track]:
-        finished = [t for t in self.tracks if done(t)]
-        self.tracks = [t for t in self.tracks if not done(t)]
+    def _finish(self, done: Callable[[Track], bool]) -> list[Track]:
+        finished: list[Track] = []
+        going: list[Track] = []
+        for t in self.tracks:
+            (finished if done(t) else going).append(t)
+        self.tracks = going
         candidates = [t for t in finished if len(t.seen) >= self.min_frames and t.travel >= t.zone.min_travel]
         self.dropped += len(finished) - len(candidates)
         return candidates

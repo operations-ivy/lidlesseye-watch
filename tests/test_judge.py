@@ -2,9 +2,8 @@ import numpy as np
 
 from lidless_watch.detect import Detection
 from lidless_watch.judge import admit, draw, judge
-from lidless_watch.motion import Sighted, Track
 from lidless_watch.verify import crop
-from tests.helpers import FakeVerifier, config, scene
+from tests.helpers import FakeVerifier, config, scene, track
 
 
 def zones():
@@ -29,21 +28,13 @@ def test_admit_keeps_what_the_zones_allow_as_its_class():
 def test_admit_drops_what_the_verifier_disagrees_with():
     found = [Detection("Bird", 0.7, (100, 100, 120, 115))]
     kept, dropped = admit(found, zones(), FakeVerifier({"Bird": 0.2, "Sky": 0.7}), scene())
-    assert kept == [] and dropped == {"verifier": 1}
+    assert kept == []
+    assert dropped == {"verifier": 1}
 
 
 def test_admit_without_a_verifier_only_filters():
     kept, _ = admit([Detection("Bird", 0.7, (100, 100, 120, 115))], zones(), None, scene())
     assert [d.label for d in kept] == ["Bird"]
-
-
-def track(zone_name="sky"):
-    zone = next(z for z in config().zones if z.name == zone_name)
-    t = Track(1)
-    frame = scene()
-    for i in range(6):
-        t.add(Sighted(i / 5, (300 + 20 * i, 200, 312 + 20 * i, 204), 48, zone), frame)
-    return t
 
 
 def test_judge_names_a_track_and_accepts_a_sure_target():

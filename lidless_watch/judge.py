@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace
 import cv2
 import numpy as np
 
-from .config import ZoneMap
+from .config import Zone, ZoneMap
 from .detect import Detection, brackets, label_tag
 from .motion import Track
 from .verify import crop
@@ -52,16 +52,20 @@ def admit(found: list[Detection], zones: ZoneMap, verify: Verify | None,
             dropped["confidence"] += 1
         else:
             passed.append((replace(d, label=name), zone))
-    if verify is None or not passed:
-        return [d for d, _ in passed], dropped
-    kept = []
-    for zone in {z for _, z in passed}:
-        here = [d for d, z in passed if z == zone]
-        for d, scores in zip(here, verify([crop(frame, d.box) for d in here], config.choices(zone)), strict=True):
-            if max(scores, key=scores.__getitem__) == d.label:
-                kept.append(d)
-            else:
-                dropped["verifier"] += 1
+    if verify is None:
+        kept = [d for d, _ in passed]
+    else:
+        by_zone: dict[Zone, list[Detection]] = {}
+        for d, zone in passed:
+            by_zone.setdefault(zone, []).append(d)
+        kept = []
+        for zone, here in by_zone.items():
+            verdicts = verify([crop(frame, d.box) for d in here], config.choices(zone))
+            for d, scores in zip(here, verdicts, strict=True):
+                if max(scores, key=scores.__getitem__) == d.label:
+                    kept.append(d)
+                else:
+                    dropped["verifier"] += 1
     return sorted(kept, key=lambda d: d.confidence, reverse=True), dropped
 
 
@@ -85,17 +89,19 @@ class Sighting:
 
 def judge(track: Track, zones: ZoneMap, verify: Verify) -> tuple[Sighting, np.ndarray]:
     """The verifier's verdict on a finished track, and its crop."""
-    assert track.best is not None and track.frame is not None
+    if track.best is None or track.frame is None:
+        raise ValueError(f"track {track.id} has no frame to judge")
     config = zones.config
     zone = track.zone
     picture = crop(track.frame, track.best.box)
     [scores] = verify([picture], config.choices(zone))
     top = max(scores, key=scores.__getitem__)
-    sighting = Sighting(track.start, track.end, zone.name, top, scores[top],
-                        top in zone.classes and scores[top] >= config.verify_min, len(track.seen),
-                        round(track.travel, 1), round(track.speed, 1), round(track.straightness, 3),
-                        track.best.area, track.best.box, scores,
-                        tuple((round(s.center[0]), round(s.center[1])) for s in track.seen))
+    sighting = Sighting(
+        start=track.start, end=track.end, zone=zone.name, label=top, probability=scores[top],
+        accepted=top in zone.classes and scores[top] >= config.verify_min, frames=len(track.seen),
+        travel=round(track.travel, 1), speed=round(track.speed, 1), straightness=round(track.straightness, 3),
+        area=track.best.area, box=track.best.box, scores=scores,
+        path=tuple((round(s.center[0]), round(s.center[1])) for s in track.seen))
     return sighting, picture
 
 

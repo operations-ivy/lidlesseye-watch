@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from lidless_watch.config import Config
@@ -8,7 +10,8 @@ def test_classes_and_what_the_detector_calls_them():
     c = config()
     assert c.class_of("Sparrow") == "Bird"
     assert c.class_of("Aircraft") == "Airplane"
-    assert c.class_of("Tree") is None and c.class_of("Dairy Product") is None
+    assert c.class_of("Tree") is None
+    assert c.class_of("Dairy Product") is None
     assert c.others() == ("Sky", "Branches")
     sky = c.zones[0]
     assert c.choices(sky) == ("Airplane", "Bird", "Sky", "Branches")
@@ -41,7 +44,6 @@ def test_a_bad_zone_is_refused(change, message):
 
 
 def test_the_shipped_config_loads():
-    from pathlib import Path
 
     shipped = Config.load(Path(__file__).parent.parent / "k8s_config" / "watch.yaml")
     assert {z.name for z in shipped.zones} == {"trees", "sky", "ridge"}

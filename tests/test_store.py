@@ -1,10 +1,11 @@
 import time
 
+import numpy as np
 import pytest
 
 from lidless_watch.detect import annotate
 from lidless_watch.store import Store
-from tests.helpers import FakeDetector, scene
+from tests.helpers import FakeDetector, scene, sighting
 
 
 @pytest.fixture
@@ -63,21 +64,14 @@ def test_paths_outside_the_frames_folder_are_refused(store):
     assert store.path("../watch.db") is None
 
 
-def sighting(start, label="Bird", accepted=True):
-    from lidless_watch.judge import Sighting
-
-    return Sighting(start, start + 2, "sky", label, 0.8, accepted, 10, 120.0, 60.0, 0.97, 48,
-                    (300, 200, 312, 204), {label: 0.8, "Sky": 0.2}, ((306, 202), (426, 202)))
+CROP = np.zeros((112, 112, 3), np.uint8)
 
 
 def test_sightings_are_kept_and_found(store):
-    import numpy as np
-
     now = time.time()
-    crop = np.zeros((112, 112, 3), np.uint8)
-    first = store.add_sighting(sighting(now - 100), crop, scene())
-    store.add_sighting(sighting(now - 50, "Airplane"), crop, scene())
-    store.add_sighting(sighting(now - 10, "Sky", accepted=False), crop, None)
+    first = store.add_sighting(sighting(now - 100), CROP, scene())
+    store.add_sighting(sighting(now - 50, "Airplane"), CROP, scene())
+    store.add_sighting(sighting(now - 10, "Sky", accepted=False), CROP, None)
     got = store.sightings()
     assert [s["label"] for s in got] == ["Airplane", "Bird"]
     assert got[1]["box"] == [300, 200, 312, 204] and got[1]["scores"] == {"Bird": 0.8, "Sky": 0.2}
@@ -91,9 +85,7 @@ def test_sightings_are_kept_and_found(store):
 
 
 def test_old_sightings_are_pruned(store):
-    import numpy as np
-
     now = time.time()
-    store.add_sighting(sighting(now - 40 * 86400), np.zeros((112, 112, 3), np.uint8), scene())
+    store.add_sighting(sighting(now - 40 * 86400), CROP, scene())
     store.prune(30, now)
     assert store.sightings() == []

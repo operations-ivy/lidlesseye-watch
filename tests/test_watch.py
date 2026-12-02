@@ -1,10 +1,12 @@
+import queue
+import threading
 import time
 
 from prometheus_client import REGISTRY
 
 from lidless_watch.store import Store
-from lidless_watch.watch import Settings, Watcher
-from tests.helpers import FakeDetector, scene
+from lidless_watch.watch import Settings, Spotter, Watcher
+from tests.helpers import FakeDetector, FakeVerifier, config, frames, scene, track
 
 
 class Camera:
@@ -56,8 +58,6 @@ def test_metrics_show_whats_in_view(tmp_path):
 
 
 def test_a_snapshot_keeps_only_what_the_zones_and_verifier_allow(tmp_path):
-    from tests.helpers import FakeVerifier, config
-
     # FakeDetector: a Person (not a class) and two Birds in the sky; the verifier agrees they're birds.
     w = Watcher(Camera(scene()), FakeDetector(), Store(tmp_path), Settings(), config(), FakeVerifier({"Bird": 0.9}))
     assert w.step(time.time()) == "processed"
@@ -67,15 +67,14 @@ def test_a_snapshot_keeps_only_what_the_zones_and_verifier_allow(tmp_path):
 
 
 def test_a_candidate_becomes_a_sighting_or_a_rejection(tmp_path):
-    import queue
-
-    from lidless_watch.watch import Spotter
-    from tests.helpers import FakeVerifier, config
-    from tests.test_motion import frames
+    def plane(i):
+        if 30 <= i < 50:
+            x = 300 + 20 * (i - 30)
+            return x, 200, x + 12, 204
+        return None
 
     candidates = queue.Queue()
     spotter = Spotter(config(), candidates)
-    plane = lambda i: (300 + 20 * (i - 30), 200, 312 + 20 * (i - 30), 204) if 30 <= i < 50 else None
     for at, frame in frames(60, plane):
         spotter(at, frame)
     spotter.gone()
@@ -93,12 +92,6 @@ def test_a_candidate_becomes_a_sighting_or_a_rejection(tmp_path):
 
 
 def test_candidates_dont_hold_up_the_snapshots(tmp_path):
-    import queue
-    import threading
-
-    from tests.helpers import FakeVerifier, config
-    from tests.test_judge import track
-
     candidates = queue.Queue()
     for _ in range(50):
         candidates.put(track())

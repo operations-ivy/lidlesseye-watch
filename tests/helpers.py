@@ -1,10 +1,19 @@
-"""Synthetic frames and a stand-in detector, so the tests need no camera and no model."""
+"""Synthetic frames, tracks and sightings, and stand-ins for the detector and
+the verifier, so the tests need no camera and no model."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+
 import numpy as np
 
+from lidless_watch.config import Config
 from lidless_watch.detect import Detection
+from lidless_watch.judge import Sighting
+from lidless_watch.motion import Sighted, Track
+
+Box = tuple[int, int, int, int]
+FPS = 5
 
 
 def scene(brightness: int = 0, box: tuple[int, int, int, int] | None = None, seed: int = 1) -> np.ndarray:
@@ -56,9 +65,7 @@ CONFIG = {
 }
 
 
-def config():
-    from lidless_watch.config import Config
-
+def config() -> Config:
     return Config.parse(CONFIG)
 
 
@@ -78,3 +85,31 @@ class FakeVerifier:
             rest = (1 - self.sure) / max(len(choices) - 1, 1)
             row = {c: (self.sure if i == 0 else rest) for i, c in enumerate(choices)}
         return [dict(row) for _ in crops]
+
+
+def frames(n: int, thing: Callable[[int], Box | None] | None = None,
+           seed0: int = 100) -> Iterator[tuple[float, np.ndarray]]:
+    """n frames of the still scene with sensor noise, at FPS; thing(i) gives
+    the box of something dark drawn in frame i (or None)."""
+    for i in range(n):
+        frame = scene(seed=seed0 + i)
+        if thing and (box := thing(i)) is not None:
+            x1, y1, x2, y2 = box
+            frame[y1:y2, x1:x2] = 10
+        yield i / FPS, frame
+
+
+def track(zone_name: str = "sky") -> Track:
+    """Six sightings of a speck going right at 100 pixels a second."""
+    zone = next(z for z in config().zones if z.name == zone_name)
+    t = Track(1)
+    frame = scene()
+    for i in range(6):
+        t.add(Sighted(i / FPS, (300 + 20 * i, 200, 312 + 20 * i, 204), 48, zone), frame)
+    return t
+
+
+def sighting(start: float, label: str = "Bird", accepted: bool = True) -> Sighting:
+    return Sighting(start=start, end=start + 2, zone="sky", label=label, probability=0.8, accepted=accepted,
+                    frames=10, travel=120.0, speed=60.0, straightness=0.97, area=48, box=(300, 200, 312, 204),
+                    scores={label: 0.8, "Sky": 0.2}, path=((306, 202), (426, 202)))

@@ -132,10 +132,8 @@ class Watcher:
 
     def sight(self, track: Track) -> str:
         """Name one candidate and keep it: what became of it (sighting, rejected, skipped or failed)."""
-        if self.config is None or self.verify is None or track.frame is None:
+        if self.verify is None or track.frame is None or (zones := self._zones(track.frame)) is None:
             return "skipped"
-        zones = self._zones(track.frame)
-        assert zones is not None
         try:
             with metrics.VERIFY_SECONDS.time():
                 sighting, picture = judge(track, zones, self.verify)
@@ -166,10 +164,13 @@ class Watcher:
         pruned = 0.0
         due = time.time() + self.settings.start_delay
         while not stop.is_set():
+            wait = min(max(due - time.time(), 0.0), 1.0)
             try:
-                self.sight(self.candidates.get(timeout=min(max(due - time.time(), 0.0), 1.0)))
+                track = self.candidates.get(timeout=wait)
             except queue.Empty:
-                pass
+                pass  # nothing moved: on to the snapshot, if it's due
+            else:
+                self.sight(track)
             now = time.time()
             if now < due:
                 continue

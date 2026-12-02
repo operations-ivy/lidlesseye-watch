@@ -34,7 +34,11 @@ from .store import Store
 PAGE = files("lidless_watch").joinpath("static/index.html").read_bytes()
 MAX_LIMIT = 500
 # Routes with a part that varies, as brick-observe labels them (bounded series).
-ROUTE_PREFIXES = {"/api/frame/": "/api/frame/<id>", "/api/sighting/": "/api/sighting/<id>", "/img/": "/img/<path>"}
+ROUTE_PREFIXES = {
+    "/api/frame/": "/api/frame/<id>",
+    "/api/sighting/": "/api/sighting/<id>",
+    "/img/": "/img/<path>",
+}
 
 
 def number(value: str | None, default: float, low: float, high: float) -> float:
@@ -84,16 +88,17 @@ def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
             elif path == "/api/latest":
                 self._json(store.latest())
             elif path == "/api/frames":
-                before = number(q["before"], 0, 0, 1e12) if "before" in q else None
-                self._json(store.frames(int(number(q.get("limit"), 60, 1, MAX_LIMIT)), before or None,
-                                        q.get("label") or None))
+                limit = int(number(q.get("limit"), 60, 1, MAX_LIMIT))
+                before = number(q.get("before"), 0, 0, 1e12) or None
+                self._json(store.frames(limit, before, q.get("label") or None))
             elif path == "/api/labels":
                 hours = number(q.get("hours"), 24, 1, 24 * 90)
                 self._json(store.labels(time.time() - hours * 3600))
             elif path == "/api/sightings":
-                before = number(q["before"], 0, 0, 1e12) if "before" in q else None
-                self._json(store.sightings(int(number(q.get("limit"), 60, 1, MAX_LIMIT)), before or None,
-                                           q.get("label") or None, accepted=q.get("rejected") != "1"))
+                limit = int(number(q.get("limit"), 60, 1, MAX_LIMIT))
+                before = number(q.get("before"), 0, 0, 1e12) or None
+                self._json(store.sightings(limit, before, q.get("label") or None,
+                                           accepted=q.get("rejected") != "1"))
             elif path == "/api/sighted":
                 hours = number(q.get("hours"), 24, 1, 24 * 90)
                 self._json(store.sighting_labels(time.time() - hours * 3600))

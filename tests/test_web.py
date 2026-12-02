@@ -9,7 +9,7 @@ import pytest
 from lidless_watch.detect import annotate
 from lidless_watch.store import Store
 from lidless_watch.web import make_server
-from tests.helpers import FakeDetector, scene
+from tests.helpers import FakeDetector, scene, sighting
 
 
 @pytest.fixture
@@ -21,7 +21,6 @@ def site(tmp_path):
     found = FakeDetector()(frame)
     store.add(now - 60, 0.3, frame, annotate(frame, found), found)
     store.add(now, 0.1, frame, frame, [])
-    from tests.test_store import sighting
     crop = frame[:112, :112]
     store.add_sighting(sighting(now - 30, "Airplane"), crop, frame)
     store.add_sighting(sighting(now - 20, "Sky", accepted=False), crop, None)

@@ -32,6 +32,10 @@ class Class:
     target: bool = False
     labels: tuple[str, ...] = ()  # the detector's labels that are this class
 
+    @classmethod
+    def from_dict(cls, name: str, doc: dict[str, Any]) -> Class:
+        return cls(name, tuple(doc["prompts"]), bool(doc.get("target", False)), tuple(doc.get("labels", ())))
+
 
 @dataclass(frozen=True)
 class Zone:
@@ -44,6 +48,16 @@ class Zone:
     max_area: int = 40_000  # pixels: bigger is the light or a cloud, not a thing
     min_travel: float = 20  # pixels a track must cover, first to last, to be a candidate
 
+    @classmethod
+    def from_dict(cls, name: str, doc: dict[str, Any]) -> Zone:
+        """A zone from its YAML; a setting left out keeps its default."""
+        settings = {k: doc[k] for k in ZONE_SETTINGS if k in doc}
+        return cls(name, tuple((int(x), int(y)) for x, y in doc["polygon"]), tuple(doc.get("classes", ())),
+                   **settings)
+
+
+ZONE_SETTINGS = ("min_confidence", "motion", "min_area", "max_area", "min_travel")
+
 
 @dataclass(frozen=True)
 class Config:
@@ -54,23 +68,20 @@ class Config:
 
     @classmethod
     def load(cls, path: Path) -> Config:
-        return cls.parse(yaml.safe_load(path.read_text()))
+        return cls.parse(yaml.safe_load(path.read_text(encoding="utf-8")))
 
     @classmethod
     def parse(cls, doc: dict[str, Any]) -> Config:
-        classes = {name: Class(name, tuple(c["prompts"]), bool(c.get("target", False)), tuple(c.get("labels", ())))
-                   for name, c in doc["classes"].items()}
-        zones = tuple(Zone(name, tuple((int(x), int(y)) for x, y in z["polygon"]), tuple(z.get("classes", ())),
-                           **{k: z[k] for k in ("min_confidence", "motion", "min_area", "max_area", "min_travel")
-                              if k in z})
-                      for name, z in doc["zones"].items())
+        classes = {name: Class.from_dict(name, c) for name, c in doc["classes"].items()}
+        zones = tuple(Zone.from_dict(name, z) for name, z in doc["zones"].items())
         for zone in zones:
             if unknown := [c for c in zone.classes if c not in classes or not classes[c].target]:
                 raise ValueError(f"zone {zone.name}: {unknown} aren't target classes")
             if len(zone.polygon) < 3:
                 raise ValueError(f"zone {zone.name}: a polygon needs three points at least")
         width, height = doc["frame"]
-        return cls((int(width), int(height)), classes, zones, float(doc.get("verify_min", 0.4)))
+        extra = {"verify_min": float(doc["verify_min"])} if "verify_min" in doc else {}
+        return cls((int(width), int(height)), classes, zones, **extra)
 
     def class_of(self, label: str) -> str | None:
         """The target class a detector label counts as, if any."""
