@@ -85,6 +85,8 @@ class Sighting:
     box: tuple[int, int, int, int]  # where it was biggest
     scores: dict[str, float]
     path: tuple[tuple[int, int], ...]  # its centers, in order
+    contrast: float = 0.0  # grey levels it stood out by in the judged frame
+    max_contrast: float = 0.0  # ... and where it was clearest
 
 
 def judge(track: Track, zones: ZoneMap, verify: Verify) -> tuple[Sighting, np.ndarray]:
@@ -101,7 +103,8 @@ def judge(track: Track, zones: ZoneMap, verify: Verify) -> tuple[Sighting, np.nd
         accepted=top in zone.classes and scores[top] >= config.verify_min, frames=len(track.seen),
         travel=round(track.travel, 1), speed=round(track.speed, 1), straightness=round(track.straightness, 3),
         area=track.best.area, box=track.best.box, scores=scores,
-        path=tuple((round(s.center[0]), round(s.center[1])) for s in track.seen))
+        path=tuple((round(s.center[0]), round(s.center[1])) for s in track.seen),
+        contrast=round(track.best.contrast, 1), max_contrast=round(track.contrast, 1))
     return sighting, picture
 
 

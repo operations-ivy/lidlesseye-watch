@@ -37,7 +37,10 @@ phone.
    it might be instead (empty sky, clouds, branches, a roof, noise), from a
    few text prompts per class. A target with at least `verify_min` (0.4) is a **sighting**: kept
    with its crop and the frame with its path drawn. The rest are kept as
-   rejected candidates (crop only), to tune by.
+   rejected candidates (crop only), to tune by. Each keeps its contrast (how
+   many grey levels it stood out from the learned background) in the judged
+   frame and at its clearest, to find out why some crops show nothing
+   (lidlesseye-watch#13).
 5. **Snapshots** (`change.py`, `detect.py`, `tiles.py`): every minute the
    stream's newest frame, when 5% of a 96x54 grid of it changed since the last
    one processed, goes to YOLOv8x trained on Open Images V7 (600 kinds), on

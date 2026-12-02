@@ -150,7 +150,8 @@ class Watcher:
         metrics.SIGHTINGS.labels(sighting.label).inc()
         log.info("sighting", id=sighting_id, label=sighting.label, probability=sighting.probability,
                  zone=sighting.zone, frames=sighting.frames, speed=sighting.speed,
-                 straightness=sighting.straightness)
+                 straightness=sighting.straightness, contrast=sighting.contrast,
+                 max_contrast=sighting.max_contrast)
         return "sighting"
 
     @staticmethod

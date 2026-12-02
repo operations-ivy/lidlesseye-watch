@@ -60,3 +60,10 @@ def test_a_crop_is_square_padded_and_inside_the_frame():
     assert crop(frame, (100, 100, 200, 150)).shape == (200, 200, 3)  # twice its longer side
     assert crop(frame, (0, 0, 20, 20)).shape == (40, 40, 3)  # at the corner, moved in
     assert crop(frame, (0, 0, 1900, 1000)).shape == (1080, 1080, 3)  # never more than the frame
+
+
+def test_a_sighting_carries_its_contrast_where_judged_and_at_its_clearest():
+    t = track()
+    t.seen[2].contrast = 40.0  # its clearest, but not its biggest (all are 48 px): best stays the first
+    sighting, _ = judge(t, zones(), FakeVerifier({"Airplane": 0.9}))
+    assert (sighting.contrast, sighting.max_contrast) == (0.0, 40.0)
