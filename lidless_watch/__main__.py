@@ -34,6 +34,7 @@ from functools import partial
 from pathlib import Path
 
 import brick_observe
+import numpy as np
 
 from .config import Config
 from .motion import Motion
@@ -64,14 +65,15 @@ def main() -> None:
                      dark_var_threshold=float(env("MOTION_DARK_VAR", "50")))
     spotter = Spotter(config, candidates, motion)
     # The night's snapshot: the stream's frames averaged while it's dark (stack.py).
+    # A lambda: the stream it reads is made just below, and takes the stack's callbacks.
     stack = NightStack(lambda: stream.latest(), frames=int(env("NIGHT_STACK", "50")),
                        dark_below=float(env("NIGHT_BELOW", "40")), clahe=float(env("NIGHT_CLAHE", "2.0")))
 
-    def on_frame(at, frame):
+    def on_frame(at: float, frame: np.ndarray) -> None:
         stack.add(at, frame)
         spotter(at, frame)
 
-    def on_gone():
+    def on_gone() -> None:
         stack.reset()
         spotter.gone()
 

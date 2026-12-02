@@ -19,14 +19,20 @@ By day it holds nothing, and the snapshot is the newest frame, unchanged.
 
 from __future__ import annotations
 
+import argparse
+import os
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 import cv2
 import numpy as np
 
 from . import metrics
+from .stream import open_capture
+
+THUMB = (96, 54)  # the thumbnail the light is judged on (motion.py judges its zones)
 
 
 class NightStack:
@@ -36,7 +42,13 @@ class NightStack:
 
     def __init__(self, latest: Callable[[], np.ndarray | None], frames: int = 50, dark_below: float = 40,
                  clahe: float = 2.0, max_age: float = 10.0):
-        self.latest, self.frames, self.dark_below, self.max_age = latest, frames, dark_below, max_age
+        """latest: the stream's newest frame; frames: about how many go into the
+        average; dark_below: night under this mean grey level; clahe: CLAHE's clip
+        limit (0: no lift); max_age: seconds before an unfed stack is stale."""
+        self.latest = latest
+        self.frames = frames
+        self.dark_below = dark_below
+        self.max_age = max_age
         self.clahe = cv2.createCLAHE(clipLimit=clahe, tileGridSize=(8, 8)) if clahe > 0 else None
         self._lock = threading.Lock()
         self._sum: np.ndarray | None = None  # the running average, float32
@@ -44,7 +56,7 @@ class NightStack:
         self._at = 0.0  # when the last one was
 
     def dark(self, frame: np.ndarray) -> bool:
-        small = cv2.resize(frame, (96, 54), interpolation=cv2.INTER_AREA)
+        small = cv2.resize(frame, THUMB, interpolation=cv2.INTER_AREA)
         return float(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).mean()) < self.dark_below
 
     def add(self, at: float, frame: np.ndarray) -> None:
@@ -64,10 +76,12 @@ class NightStack:
         with self._lock:
             self._sum, self._count = None, 0
 
-    def grab(self) -> np.ndarray | None:
+    def grab(self, now: float | None = None) -> np.ndarray | None:
+        """now: the time (the stream's frames carry time.time()), for tests."""
+        now = time.time() if now is None else now
         with self._lock:
             ready = (self._sum is not None and self._count >= self.frames
-                     and time.time() - self._at <= self.max_age)
+                     and now - self._at <= self.max_age)
             stacked = self._sum.round().astype(np.uint8) if ready else None
             count = self._count
         if stacked is None:
@@ -93,40 +107,40 @@ def noise(frame: np.ndarray) -> float:
 
 
 def main(out: str, seconds: float = 15.0) -> None:
-    """python -m lidless_watch.stack OUT [SECONDS]: read the stream for SECONDS
-    and write OUT/single.jpg (its last frame), OUT/stacked.jpg (them all
-    averaged and lifted, as a night snapshot is) and OUT/stacked-raw.jpg (not
-    lifted), and print each one's grain. Run it in the pod at night."""
-    import os
-    from pathlib import Path
-
-    from .stream import open_capture
-
+    """Read the stream for seconds and write out/single.jpg (its last frame),
+    out/stacked.jpg (them all averaged and lifted, as a night snapshot is) and
+    out/stacked-raw.jpg (not lifted), and print each one's grain."""
     folder = Path(out)
     folder.mkdir(parents=True, exist_ok=True)
     cap = open_capture(os.environ.get("STREAM", "rtsp://lidlesseye:8554/cam"))
-    total, n, last, until = None, 0, None, time.time() + seconds
     try:
+        ok, last = cap.read()
+        if not ok or last is None:
+            raise SystemExit("no frames from the stream")
+        total, n = last.astype(np.float64), 1  # one float buffer, summed in place
+        until = time.time() + seconds
         while time.time() < until:
             ok, frame = cap.read()
             if not ok or frame is None:
                 break
-            total = frame.astype(np.float64) if total is None else total + frame
-            n, last = n + 1, frame
+            total += frame
+            n += 1
+            last = frame
     finally:
         cap.release()
-    if last is None:
-        raise SystemExit("no frames from the stream")
     stacked = (total / n).round().astype(np.uint8)
-    lifted = NightStack(lambda: None).lift(stacked)
+    night = NightStack(lambda: None)
+    lifted = night.lift(stacked)
     for name, img in (("single", last), ("stacked-raw", stacked), ("stacked", lifted)):
         cv2.imwrite(str(folder / f"{name}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
-    stack = NightStack(lambda: None)
-    print(f"{n} frames; dark: {stack.dark(last)}; grain: single {noise(last):.2f}, "
+    print(f"{n} frames; dark: {night.dark(last)}; grain: single {noise(last):.2f}, "
           f"stacked {noise(stacked):.2f}, lifted {noise(lifted):.2f}")
 
 
 if __name__ == "__main__":
-    import sys
-
-    main(sys.argv[1], *map(float, sys.argv[2:3]))
+    parser = argparse.ArgumentParser(prog="python -m lidless_watch.stack",
+                                     description="A single frame and a stacked one, side by side (run it in the pod at night).")
+    parser.add_argument("out", help="the folder to write single.jpg, stacked.jpg and stacked-raw.jpg to")
+    parser.add_argument("seconds", nargs="?", type=float, default=15.0, help="how long to read the stream (15)")
+    args = parser.parse_args()
+    main(args.out, args.seconds)
