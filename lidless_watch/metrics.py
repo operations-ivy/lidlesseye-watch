@@ -17,6 +17,8 @@ LAST_TAKEN = Gauge("lidless_watch_last_taken_timestamp_seconds", "When the camer
 
 STREAM_UP = Gauge("lidless_watch_stream_up", "1 while the camera's stream is being read")
 STREAM_FRAMES = Counter("lidless_watch_stream_frames_total", "Frames read from the stream")
+NIGHT_STACK = Gauge("lidless_watch_night_stack_frames",
+                    "Frames averaged into the last snapshot (stack.py); 0: a single frame, by day")
 MOTION_SECONDS = Histogram("lidless_watch_motion_seconds", "Time to find and track the motion in one frame",
                            buckets=(0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5))
 DROPPED = Counter("lidless_watch_dropped_total", "Detections and candidates not kept, by why", ["reason"])

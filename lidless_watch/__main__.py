@@ -18,6 +18,9 @@ Settings from the environment (k8s_config/watch-deployment.yaml):
     MOTION_SCALE    the motion detector works on frames shrunk by this (0.5)
     MOTION_VAR      how far a pixel must stray from the background, by day (25)
     MOTION_DARK_VAR the same in the dark (50)
+    NIGHT_STACK     at night, the snapshot averages about this many frames (50, ~10 s; 0: off)
+    NIGHT_BELOW     it's night below this mean grey level (40, as motion.py's dark)
+    NIGHT_CLAHE     how hard the stacked frame's shadows are lifted (2.0; 0: not at all)
     KEEP_DAYS   days of frames and sightings kept (30)
     PORT        the page's port (8080)
 """
@@ -34,6 +37,7 @@ import brick_observe
 
 from .config import Config
 from .motion import Motion
+from .stack import NightStack
 from .store import Store
 from .stream import Stream
 from .watch import Settings, Spotter, Watcher
@@ -59,8 +63,20 @@ def main() -> None:
     motion = partial(Motion, scale=float(env("MOTION_SCALE", "0.5")), var_threshold=float(env("MOTION_VAR", "25")),
                      dark_var_threshold=float(env("MOTION_DARK_VAR", "50")))
     spotter = Spotter(config, candidates, motion)
-    stream = Stream(env("STREAM", "rtsp://lidlesseye:8554/cam"), spotter, spotter.gone)
-    watcher = Watcher(stream.latest, detector, store, settings, config, verifier, candidates)
+    # The night's snapshot: the stream's frames averaged while it's dark (stack.py).
+    stack = NightStack(lambda: stream.latest(), frames=int(env("NIGHT_STACK", "50")),
+                       dark_below=float(env("NIGHT_BELOW", "40")), clahe=float(env("NIGHT_CLAHE", "2.0")))
+
+    def on_frame(at, frame):
+        stack.add(at, frame)
+        spotter(at, frame)
+
+    def on_gone():
+        stack.reset()
+        spotter.gone()
+
+    stream = Stream(env("STREAM", "rtsp://lidlesseye:8554/cam"), on_frame, on_gone)
+    watcher = Watcher(stack.grab, detector, store, settings, config, verifier, candidates)
     stop = threading.Event()
     threading.Thread(target=stream.run, args=(stop,), name="stream", daemon=True).start()
     threading.Thread(target=watcher.run, args=(stop,), name="watch", daemon=True).start()
