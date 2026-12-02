@@ -1,5 +1,6 @@
-# The watcher: a frame from lidlesseye every minute, objects named on
-# bricktop's RTX 2060 when the view has changed, and the page in front.
+# The watcher: lidlesseye's stream read without a break, moving things in the
+# zones tracked and named on bricktop's RTX 2060 (CLIP), a snapshot a minute
+# named by the detector when the view has changed, and the page in front.
 # One pod: it holds the GPU and the store (bricktop's /srv/ssd2), so Recreate.
 apiVersion: apps/v1
 kind: Deployment
@@ -45,6 +46,8 @@ spec:
           value: rtsp://lidlesseye:8554/cam
         - name: DATA
           value: /data
+        - name: CONFIG  # the zones and classes: watch.yaml, from the ConfigMap
+          value: /config/watch.yaml
         - name: INTERVAL
           value: "60"
         - name: THRESHOLD
@@ -72,6 +75,9 @@ spec:
         volumeMounts:
         - name: data
           mountPath: /data
+        - name: config
+          mountPath: /config
+          readOnly: true
         - name: tmp
           mountPath: /tmp
         securityContext:
@@ -80,9 +86,14 @@ spec:
           capabilities:
             drop: ["ALL"]
         resources:
-          requests: {cpu: 250m, memory: 1Gi}
+          # Decoding 1080p at 5 fps and the motion model take most of a core,
+          # all the time; both models sit in memory beside the frames.
+          requests: {cpu: "1", memory: 3Gi}
           limits: {cpu: "4", memory: 6Gi, nvidia.com/gpu: 1}
       volumes:
+      - name: config
+        configMap:
+          name: lidlesseye-watch-config
       - name: data
         hostPath:
           path: /srv/ssd2/lidlesseye-watch

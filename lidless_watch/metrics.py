@@ -1,5 +1,6 @@
 """Prometheus metrics, on /metrics (k8s_config/podmonitor.yaml). Labels are
-object names from the model's fixed list (at most 600), never anything else."""
+object names from the model's fixed list (at most 600), the config's classes
+and zones, and the fixed reasons below, never anything else."""
 
 from __future__ import annotations
 
@@ -13,6 +14,22 @@ DETECT_SECONDS = Histogram("lidless_watch_detect_seconds", "Time to detect the o
                            buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60))
 LAST_PROCESSED = Gauge("lidless_watch_last_processed_timestamp_seconds", "When the last frame was processed")
 LAST_TAKEN = Gauge("lidless_watch_last_taken_timestamp_seconds", "When the camera last gave a frame")
+
+STREAM_UP = Gauge("lidless_watch_stream_up", "1 while the camera's stream is being read")
+STREAM_FRAMES = Counter("lidless_watch_stream_frames_total", "Frames read from the stream")
+MOTION_SECONDS = Histogram("lidless_watch_motion_seconds", "Time to find and track the motion in one frame",
+                           buckets=(0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5))
+DROPPED = Counter("lidless_watch_dropped_total", "Detections and candidates not kept, by why", ["reason"])
+CANDIDATES = Counter("lidless_watch_candidates_total", "Moving things tracked far enough to look at, by zone",
+                     ["zone"])
+SIGHTINGS = Counter("lidless_watch_sightings_total", "Moving things the verifier named, by class", ["label"])
+VERIFY_SECONDS = Histogram("lidless_watch_verify_seconds", "Time for the verifier to score a batch of crops",
+                           buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5))
+
+# Why a detection or a candidate wasn't kept (DROPPED's reason).
+REASONS = ("outside", "class", "zone", "confidence", "verifier", "busy")
+for _reason in REASONS:
+    DROPPED.labels(_reason)
 
 OUTCOMES = ("processed", "unchanged", "unavailable", "failed")
 for _outcome in OUTCOMES:

@@ -6,6 +6,11 @@
                                    processed frames, newest first, labels counted
     GET /api/frame/<id>            one frame and its detections
     GET /api/labels?hours=24       each label seen: in how many frames, when last
+    GET /api/sightings?label=&before=&limit=&rejected=
+                                   moving things the verifier named (or, with
+                                   rejected=1, the ones it didn't), newest first
+    GET /api/sighting/<id>         one sighting
+    GET /api/sighted?hours=24      each class sighted: how many times, when last
     GET /img/<date>/<file>.jpg     a stored image
     GET /metrics, /health
 """
@@ -29,7 +34,7 @@ from .store import Store
 PAGE = files("lidless_watch").joinpath("static/index.html").read_bytes()
 MAX_LIMIT = 500
 # Routes with a part that varies, as brick-observe labels them (bounded series).
-ROUTE_PREFIXES = {"/api/frame/": "/api/frame/<id>", "/img/": "/img/<path>"}
+ROUTE_PREFIXES = {"/api/frame/": "/api/frame/<id>", "/api/sighting/": "/api/sighting/<id>", "/img/": "/img/<path>"}
 
 
 def number(value: str | None, default: float, low: float, high: float) -> float:
@@ -43,7 +48,7 @@ def number(value: str | None, default: float, low: float, high: float) -> float:
 
 def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
     class Handler(brick_observe.httpserver.Observed, BaseHTTPRequestHandler):
-        routes = {"/", "/api/latest", "/api/frames", "/api/labels"}
+        routes = {"/", "/api/latest", "/api/frames", "/api/labels", "/api/sightings", "/api/sighted"}
 
         def _brick_observe_route(self) -> str:
             path = urlsplit(self.path).path
@@ -85,6 +90,16 @@ def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
             elif path == "/api/labels":
                 hours = number(q.get("hours"), 24, 1, 24 * 90)
                 self._json(store.labels(time.time() - hours * 3600))
+            elif path == "/api/sightings":
+                before = number(q["before"], 0, 0, 1e12) if "before" in q else None
+                self._json(store.sightings(int(number(q.get("limit"), 60, 1, MAX_LIMIT)), before or None,
+                                           q.get("label") or None, accepted=q.get("rejected") != "1"))
+            elif path == "/api/sighted":
+                hours = number(q.get("hours"), 24, 1, 24 * 90)
+                self._json(store.sighting_labels(time.time() - hours * 3600))
+            elif m := re.fullmatch(r"/api/sighting/(\d+)", path):
+                found = store.sighting(int(m[1]))
+                self._json(found, 200 if found else 404)
             elif m := re.fullmatch(r"/api/frame/(\d+)", path):
                 found = store.frame(int(m[1]))
                 self._json(found, 200 if found else 404)

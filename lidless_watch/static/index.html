@@ -98,6 +98,14 @@ button:hover{border-color:var(--blue);box-shadow:var(--glow)}
 .thumb .t{color:var(--violet)}
 .empty{color:var(--dim)}
 #more{margin-top:.7rem}
+/* Sightings: moving things the verifier named, as crops. */
+#sightbox{grid-column:1/-1}
+#sightbar{display:flex;gap:.6rem;align-items:center;margin-bottom:.7rem;flex-wrap:wrap}
+#sightbar button.on{border-color:var(--blue);box-shadow:var(--glow);color:var(--warn)}
+#sights{display:grid;grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:.6rem}
+.sight img{aspect-ratio:1/1}
+.sight .p{color:var(--blue)}
+.sight .z{display:block;color:var(--dim);font-size:.75rem}
 nav{display:flex;gap:.3rem}
 nav a{color:var(--dim);text-decoration:none;letter-spacing:.14em;padding:.25rem .7rem;border:1px solid transparent}
 nav a:hover{color:var(--text);border-color:var(--border)}
@@ -149,8 +157,19 @@ footer{padding:.4rem 1rem 1rem;color:var(--dim);font-size:.8rem;letter-spacing:.
     <div id="log"></div>
   </section>
   <section>
-    <h2 class="up">subjects · last 24h</h2>
+    <h2 class="up">sighted moving · last 24h</h2>
+    <table id="sighted"></table>
+    <h2 class="up" style="margin-top:1.1rem">subjects · last 24h</h2>
     <table id="day"></table>
+  </section>
+  <section id="sightbox">
+    <div id="sightbar">
+      <h2 class="up" style="margin:0">sightings · moving targets</h2>
+      <button id="s-ok" class="up on">confirmed</button>
+      <button id="s-no" class="up">rejected</button>
+      <span id="sightnote" class="up empty"></span>
+    </div>
+    <div id="sights"></div>
   </section>
   <section id="strip">
     <div id="search">
@@ -176,7 +195,8 @@ const stamp = t => { const d = new Date(t * 1000);
 const clock = t => { const d = new Date(t * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const capture = id => "CAP-" + String(id).padStart(5, "0");
 const api = path => fetch(path).then(r => r.ok ? r.json() : null);
-let label = "", oldest = null, pinned = false, logged = new Set();
+let label = "", oldest = null, pinned = false, logged = new Set(), rejected = false;
+const sightId = id => "SGT-" + String(id).padStart(5, "0");
 
 function tick() { $("clock").textContent = $("liveclock").textContent = stamp(Date.now() / 1000); }
 
@@ -215,6 +235,45 @@ function show(frame) {
     `<td class="n">×${c.n}</td><td class="c">${Math.round(c.best * 100)}%</td></tr>`
   ).join("") : `<tr><td class="empty">change detected · nothing classified</td></tr>`;
   document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", +b.dataset.id === frame.id));
+}
+
+// A sighting in the feed: the frame with its path drawn (or, rejected, its crop).
+function showSighting(s) {
+  if (!s) return;
+  pinned = true;
+  $("frame").src = "img/" + (s.image || s.crop);
+  $("viewtitle").textContent = sightId(s.id) + (s.accepted ? " · sighting" : " · rejected candidate");
+  $("hudcam").textContent = "cam-01 · " + sightId(s.id) + " · " + s.zone;
+  $("hudtime").textContent = stamp(s.start);
+  $("hudtrack").innerHTML = `<span class="r">●</span> ${esc(s.label)} ${Math.round(s.probability * 100)}% · ` +
+    `${s.frames} frames · ${(s.end - s.start).toFixed(1)} s`;
+  $("hudchange").textContent = `${Math.round(s.speed)} px/s · straight ${s.straightness.toFixed(2)}`;
+  const rows = Object.entries(s.scores).sort((a, b) => b[1] - a[1]);
+  $("inview").innerHTML = rows.map(([l, p], i) =>
+    `<tr><td class="id">${i ? "ALT-" + pad(i) : "VERDICT"}</td>` +
+    `<td>${esc(l)}<div class="bar"><i style="width:${Math.round(p * 100)}%"></i></div></td>` +
+    `<td class="c">${Math.round(p * 100)}%</td></tr>`).join("");
+  window.scrollTo({top: 0, behavior: "smooth"});
+}
+
+function sightCard(s) {
+  return `<button class="thumb sight" data-sid="${s.id}"><img loading="lazy" src="img/${esc(s.crop)}" alt="">` +
+         `<span class="no">${sightId(s.id)}</span><div><span class="t">${clock(s.start)}</span> ${esc(s.label)} ` +
+         `<span class="p">${Math.round(s.probability * 100)}%</span><span class="z">${esc(s.zone)} · ` +
+         `${s.frames}f · ${Math.round(s.speed)} px/s</span></div></button>`;
+}
+
+async function loadSightings() {
+  const q = new URLSearchParams({limit: 48});
+  if (rejected) q.set("rejected", "1");
+  const sights = await api("api/sightings?" + q) || [];
+  $("sights").innerHTML = sights.map(sightCard).join("") ||
+    `<span class="empty">${rejected ? "no rejected candidates" : "nothing sighted yet: watching the sky"}</span>`;
+  $("sightnote").textContent = rejected ? "what the verifier turned down, to tune by" : "";
+  const sighted = await api("api/sighted?hours=24") || [];
+  $("sighted").innerHTML = sighted.length ? sighted.map(l =>
+    `<tr><td>${esc(l.label)}</td><td class="n">${l.sightings}</td><td class="c">last ${clock(l.last)}</td></tr>`
+  ).join("") : `<tr><td class="empty">nothing sighted today</td></tr>`;
 }
 
 function log(frames) {
@@ -269,6 +328,7 @@ async function refresh() {
   $("status").textContent = latest ? "last change " + stamp(latest.at).slice(11, 16) : "awaiting first change";
   if (!pinned) show(latest);
   await loadLabels();
+  await loadSightings();
   if (!label) await loadFrames(false);
 }
 
@@ -276,6 +336,12 @@ function search(value) {
   label = value.trim(); oldest = null; $("q").value = label; loadFrames(false);
 }
 
+$("sights").addEventListener("click", async e => {
+  const b = e.target.closest(".sight"); if (b) showSighting(await api("api/sighting/" + b.dataset.sid));
+});
+for (const [id, value] of [["s-ok", false], ["s-no", true]]) $(id).addEventListener("click", () => {
+  rejected = value; $("s-ok").classList.toggle("on", !value); $("s-no").classList.toggle("on", value); loadSightings();
+});
 $("thumbs").addEventListener("click", async e => {
   const b = e.target.closest(".thumb"); if (!b) return;
   pinned = true; show(await api("api/frame/" + b.dataset.id));

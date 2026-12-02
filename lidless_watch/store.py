@@ -1,13 +1,19 @@
-"""Processed frames and what was found in them, on disk.
+"""Processed frames, sightings, and what was found in them, on disk.
 
 Under DATA: frames/<date>/<HHMMSS>.jpg (the frame as it came) and
 <HHMMSS>.boxes.jpg (with the detections drawn), local time, and watch.db
 (SQLite) indexing both: a row per frame, a row per detection, so the page can
-ask "every frame with a cat in it". Days older than keep_days are dropped.
+ask "every frame with a cat in it".
+
+A sighting (a moving thing the verifier looked at, judge.py) keeps its crop,
+<HHMMSS.mmm>-<zone>.crop.jpg, and when it was accepted the frame with its path
+drawn, .sighting.jpg, in the same day folders, with a row in watch.db.
+Days older than keep_days are dropped.
 """
 
 from __future__ import annotations
 
+import json
 import shutil
 import sqlite3
 import time
@@ -16,12 +22,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
 
 from .detect import Detection
+
+if TYPE_CHECKING:
+    from .judge import Sighting
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS frames (
@@ -42,6 +51,26 @@ CREATE TABLE IF NOT EXISTS detections (
 );
 CREATE INDEX IF NOT EXISTS detections_label ON detections (label COLLATE NOCASE, frame_id);
 CREATE INDEX IF NOT EXISTS detections_frame ON detections (frame_id);
+CREATE TABLE IF NOT EXISTS sightings (
+    id INTEGER PRIMARY KEY,
+    start REAL NOT NULL,        -- unix times it was first and last seen
+    end REAL NOT NULL,
+    zone TEXT NOT NULL,
+    label TEXT NOT NULL,        -- the verifier's top choice
+    probability REAL NOT NULL,
+    accepted INTEGER NOT NULL,  -- 1: a target the verifier was sure enough of
+    frames INTEGER NOT NULL,
+    travel REAL NOT NULL,       -- pixels, first to last
+    speed REAL NOT NULL,        -- pixels a second
+    straightness REAL NOT NULL, -- 1: a straight line
+    area INTEGER NOT NULL,
+    x1 INTEGER NOT NULL, y1 INTEGER NOT NULL, x2 INTEGER NOT NULL, y2 INTEGER NOT NULL,
+    scores TEXT NOT NULL,       -- JSON: each choice's probability
+    crop TEXT NOT NULL,         -- paths under DATA/frames
+    image TEXT                  -- the frame with the path drawn; NULL when rejected
+);
+CREATE INDEX IF NOT EXISTS sightings_start ON sightings (accepted, start);
+CREATE INDEX IF NOT EXISTS sightings_label ON sightings (label COLLATE NOCASE, start);
 """
 JPEG_QUALITY = 85
 
@@ -77,13 +106,8 @@ class Store:
         name = time.strftime("%H%M%S", stamp)
         (self.images / day).mkdir(exist_ok=True)
         image, drawn = f"{day}/{name}.jpg", f"{day}/{name}.boxes.jpg"
-        for rel, picture in ((image, frame), (drawn, boxes)):
-            ok, jpeg = cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
-            if not ok:
-                raise ValueError(f"couldn't encode {rel}")
-            part = self.images / f"{rel}.part"
-            part.write_bytes(jpeg.tobytes())
-            part.replace(self.images / rel)
+        self._write(image, frame)
+        self._write(drawn, boxes)
         height, width = frame.shape[:2]
         with self._db() as db:
             frame_id = db.execute("INSERT INTO frames (at, change, image, boxes, width, height) VALUES (?, ?, ?, ?, ?, ?)",
@@ -94,11 +118,44 @@ class Store:
                            [(frame_id, d.label, d.confidence, *d.box) for d in detections])
             return frame_id
 
+    def _write(self, rel: str, picture: np.ndarray) -> None:
+        ok, jpeg = cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+        if not ok:
+            raise ValueError(f"couldn't encode {rel}")
+        part = self.images / f"{rel}.part"
+        part.write_bytes(jpeg.tobytes())
+        part.replace(self.images / rel)
+
+    def add_sighting(self, sighting: Sighting, crop: np.ndarray, drawn: np.ndarray | None) -> int:
+        """A sighting, its crop and (when accepted) its drawn frame."""
+        stamp = time.localtime(sighting.start)
+        day = time.strftime("%Y-%m-%d", stamp)
+        name = f"{time.strftime('%H%M%S', stamp)}.{int(sighting.start * 1000) % 1000:03d}-{sighting.zone}"
+        (self.images / day).mkdir(exist_ok=True)
+        crop_rel = f"{day}/{name}.crop.jpg"
+        self._write(crop_rel, crop)
+        image_rel = None
+        if drawn is not None:
+            image_rel = f"{day}/{name}.sighting.jpg"
+            self._write(image_rel, drawn)
+        s = sighting
+        with self._db() as db:
+            sighting_id = db.execute(
+                "INSERT INTO sightings (start, end, zone, label, probability, accepted, frames, travel, speed, "
+                "straightness, area, x1, y1, x2, y2, scores, crop, image) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (s.start, s.end, s.zone, s.label, s.probability, int(s.accepted), s.frames, s.travel, s.speed,
+                 s.straightness, s.area, *s.box, json.dumps(s.scores), crop_rel, image_rel)).lastrowid
+        if sighting_id is None:
+            raise RuntimeError("the sighting wasn't stored")
+        return sighting_id
+
     def prune(self, keep_days: int, now: float | None = None) -> int:
         """Drop frames older than keep_days, and their day folders. How many frames went."""
         cutoff = (time.time() if now is None else now) - keep_days * 86400
         with self._db() as db:
             gone = db.execute("DELETE FROM frames WHERE at < ?", (cutoff,)).rowcount
+            db.execute("DELETE FROM sightings WHERE start < ?", (cutoff,))
         oldest = date.fromtimestamp(cutoff)
         for day in self.images.iterdir():
             try:
@@ -156,6 +213,40 @@ class Store:
                                     "GROUP BY frame_id, label ORDER BY n DESC, label", [r["id"] for r in rows]):
                     labels[c["frame_id"]][c["label"]] = c["n"]
         return [{**dict(row), "labels": labels[row["id"]]} for row in rows]
+
+    @staticmethod
+    def _sighting(row: sqlite3.Row) -> dict[str, Any]:
+        out = {k: row[k] for k in row.keys() if k not in ("x1", "y1", "x2", "y2", "scores", "accepted")}
+        return {**out, "accepted": bool(row["accepted"]), "box": [row["x1"], row["y1"], row["x2"], row["y2"]],
+                "scores": json.loads(row["scores"])}
+
+    def sightings(self, limit: int = 60, before: float | None = None, label: str | None = None,
+                  accepted: bool = True) -> list[dict[str, Any]]:
+        """The newest sightings (accepted, or the rejected ones), before a time, of a class."""
+        where, args = ["accepted = ?"], [int(accepted)]
+        if before is not None:
+            where.append("start < ?")
+            args.append(before)
+        if label:
+            where.append("label = ? COLLATE NOCASE")
+            args.append(label)
+        with self._db() as db:
+            rows = db.execute(f"SELECT * FROM sightings WHERE {' AND '.join(where)} ORDER BY start DESC LIMIT ?",
+                              (*args, limit)).fetchall()
+        return [self._sighting(r) for r in rows]
+
+    def sighting(self, sighting_id: int) -> dict[str, Any] | None:
+        with self._db() as db:
+            row = db.execute("SELECT * FROM sightings WHERE id = ?", (sighting_id,)).fetchone()
+        return self._sighting(row) if row else None
+
+    def sighting_labels(self, since: float) -> list[dict[str, Any]]:
+        """Every class sighted since a time: how many sightings, and when last."""
+        with self._db() as db:
+            rows = db.execute("SELECT label, COUNT(*) AS sightings, MAX(start) AS last FROM sightings "
+                              "WHERE accepted = 1 AND start >= ? GROUP BY label ORDER BY sightings DESC, label",
+                              (since,)).fetchall()
+        return [dict(r) for r in rows]
 
     def labels(self, since: float) -> list[dict[str, Any]]:
         """Every label seen since a time: in how many frames, and when last."""
