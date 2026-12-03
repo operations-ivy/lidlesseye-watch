@@ -233,7 +233,9 @@ function show(frame) {
     `<tr class="click" data-label="${esc(l)}"><td class="id">TGT-${pad(i + 1)}</td>` +
     `<td>${esc(l)}<div class="bar"><i style="width:${Math.round(c.best * 100)}%"></i></div></td>` +
     `<td class="n">×${c.n}</td><td class="c">${Math.round(c.best * 100)}%</td></tr>`
-  ).join("") : `<tr><td class="empty">change detected · nothing classified</td></tr>`;
+  ).join("") : Object.entries(frame.sighted || {}).map(([l, n]) =>
+    `<tr><td class="id">SIGHTED</td><td>${esc(l)}</td><td class="n">×${n}</td><td class="c">moving</td></tr>`
+  ).join("") || `<tr><td class="empty">change detected · no targets</td></tr>`;
   document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", +b.dataset.id === frame.id));
 }
 
@@ -277,21 +279,28 @@ async function loadSightings() {
   ).join("") : `<tr><td class="empty">nothing sighted today</td></tr>`;
 }
 
+// What a capture shows: its own detections, else the targets sighted in the
+// interval up to it ("Airplane ×2"), else "" (no targets).
+function named(f, max = Infinity) {
+  const counts = Object.keys(f.labels).length ? f.labels : (f.sighted || {});
+  return Object.entries(counts).slice(0, max).map(([l, n]) => n > 1 ? `${l} ×${n}` : l).join(", ");
+}
+
 function log(frames) {
   // Oldest first, each put on top, so the newest ends up first.
   for (const f of [...frames].reverse()) {
     if (logged.has(f.id)) continue;
     logged.add(f.id);
-    const names = Object.entries(f.labels).map(([l, n]) => n > 1 ? `${l} ×${n}` : l).join(", ");
+    const names = named(f);
     $("log").insertAdjacentHTML("afterbegin",
       `<div>[<b>${stamp(f.at).slice(11)}</b>] ${capture(f.id)} Δ${Math.round(f.change * 100)}% · ` +
-      (names ? `<em>${esc(names)}</em>` : "no classification") + `</div>`);
+      (names ? `<em>${esc(names)}</em>` : "no targets") + `</div>`);
   }
   while ($("log").children.length > 40) $("log").lastElementChild.remove();
 }
 
 function thumb(f) {
-  const names = Object.keys(f.labels).slice(0, 4).join(", ") || "unclassified";
+  const names = named(f, 4) || "no targets";
   return `<button class="thumb" data-id="${f.id}"><img loading="lazy" src="img/${esc(f.boxes)}" alt="">` +
          `<span class="no">${capture(f.id)}</span><div><span class="t">${clock(f.at)}</span> ${esc(names)}</div></button>`;
 }

@@ -5,6 +5,8 @@
     GET /api/frames?label=&before=&limit=
                                    processed frames, newest first, labels counted
     GET /api/frame/<id>            one frame and its detections
+                                   (each frame also has `sighted`: the classes
+                                   sighted in the snapshot interval up to it)
     GET /api/labels?hours=24       each label seen: in how many frames, when last
     GET /api/sightings?label=&before=&limit=&rejected=
                                    moving things the verifier named (or, with
@@ -50,7 +52,8 @@ def number(value: str | None, default: float, low: float, high: float) -> float:
     return min(max(got, low), high) if math.isfinite(got) else default
 
 
-def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
+def make_server(store: Store, host: str, port: int, window: float = 60) -> ThreadingHTTPServer:
+    """The page's server; window: the snapshot interval, the seconds of sightings each frame carries."""
     class Handler(brick_observe.httpserver.Observed, BaseHTTPRequestHandler):
         routes = {"/", "/api/latest", "/api/frames", "/api/labels", "/api/sightings", "/api/sighted"}
 
@@ -86,11 +89,11 @@ def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
             elif path == "/":
                 self._send(200, PAGE, "text/html; charset=utf-8")
             elif path == "/api/latest":
-                self._json(store.latest())
+                self._json(store.latest(window))
             elif path == "/api/frames":
                 limit = int(number(q.get("limit"), 60, 1, MAX_LIMIT))
                 before = number(q.get("before"), 0, 0, 1e12) or None
-                self._json(store.frames(limit, before, q.get("label") or None))
+                self._json(store.frames(limit, before, q.get("label") or None, window))
             elif path == "/api/labels":
                 hours = number(q.get("hours"), 24, 1, 24 * 90)
                 self._json(store.labels(time.time() - hours * 3600))
@@ -106,7 +109,7 @@ def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
                 found = store.sighting(int(m[1]))
                 self._json(found, 200 if found else 404)
             elif m := re.fullmatch(r"/api/frame/(\d+)", path):
-                found = store.frame(int(m[1]))
+                found = store.frame(int(m[1]), window)
                 self._json(found, 200 if found else 404)
             elif path.startswith("/img/") and (img := store.path(path.removeprefix("/img/"))) is not None:
                 self._send(200, img.read_bytes(), "image/jpeg", "max-age=86400, immutable")
