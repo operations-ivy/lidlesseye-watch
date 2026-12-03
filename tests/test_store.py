@@ -135,3 +135,18 @@ def test_a_frame_carries_what_was_sighted_in_the_interval_up_to_it(store):
     assert store.frame(frame_id)["sighted"] == {"Airplane": 2, "Bird": 1}
     assert store.frame(frame_id, window=29)["sighted"] == {"Airplane": 2}
     assert store.latest(window=5)["sighted"] == {}
+
+
+def test_subjects_and_search_take_in_what_was_sighted(store):
+    now = time.time()
+    with_bird = add(store, now - 600)  # detects Bird ×2, Person
+    plain = add(store, now, found=[])
+    store.add_sighting(sighting(now - 30, "Airplane"), CROP, scene())  # in plain's minute
+    store.add_sighting(sighting(now - 300, "Squirrel"), CROP, scene())  # in no frame's minute
+    store.add_sighting(sighting(now - 20, "Helicopter", accepted=False), CROP, None)
+    subjects = {row["label"]: (row["frames"], row["last"]) for row in store.labels(now - 3600)}
+    assert subjects == {"Bird": (1, now - 600), "Person": (1, now - 600), "Airplane": (1, now)}
+    assert [f["id"] for f in store.frames(label="airplane")] == [plain]
+    assert [f["id"] for f in store.frames(label="bird")] == [with_bird]
+    assert store.frames(label="squirrel") == store.frames(label="helicopter") == []
+    assert {row["label"] for row in store.labels(now - 3600, window=10)} == {"Bird", "Person"}

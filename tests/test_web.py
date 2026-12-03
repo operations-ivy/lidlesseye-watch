@@ -55,7 +55,8 @@ def test_search_by_label_and_the_days_labels(site):
     frames = get(site + "/api/frames?label=person")
     assert len(frames) == 1 and frames[0]["labels"] == {"Bird": 2, "Person": 1}
     assert [f["sighted"] for f in get(site + "/api/frames")] == [{"Airplane": 1}, {}]
-    assert {row["label"] for row in get(site + "/api/labels?hours=24")} == {"Person", "Bird"}
+    assert {row["label"] for row in get(site + "/api/labels?hours=24")} == {"Person", "Bird", "Airplane"}
+    assert len(get(site + "/api/frames?label=airplane")) == 1  # sighted in the latest frame's minute
 
 
 def test_sightings(site):
