@@ -64,6 +64,8 @@ phone.
    archive, searchable by kind. The zones and the verifier leave most
    snapshots with no detections, so a snapshot is tagged with the targets
    sighted in the interval up to it (`sighted` in the API), or "no targets".
+   The day's subjects and the search count those sightings too: a capture is
+   "of" a bird if it detected one or a bird was sighted in its minute.
 
 The models are on the GPU in one worker thread: candidates as they come, the
 snapshot on the minute. Motion runs on the stream's thread, about 11 ms a

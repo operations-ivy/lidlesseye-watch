@@ -8,6 +8,7 @@
                                    (each frame also has `sighted`: the classes
                                    sighted in the snapshot interval up to it)
     GET /api/labels?hours=24       each label seen: in how many frames, when last
+                                   (detected, or sighted in the interval up to it)
     GET /api/sightings?label=&before=&limit=&rejected=
                                    moving things the verifier named (or, with
                                    rejected=1, the ones it didn't), newest first
@@ -96,7 +97,7 @@ def make_server(store: Store, host: str, port: int, window: float = 60) -> Threa
                 self._json(store.frames(limit, before, q.get("label") or None, window))
             elif path == "/api/labels":
                 hours = number(q.get("hours"), 24, 1, 24 * 90)
-                self._json(store.labels(time.time() - hours * 3600))
+                self._json(store.labels(time.time() - hours * 3600, window))
             elif path == "/api/sightings":
                 limit = int(number(q.get("limit"), 60, 1, MAX_LIMIT))
                 before = number(q.get("before"), 0, 0, 1e12) or None
