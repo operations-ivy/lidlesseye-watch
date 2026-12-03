@@ -45,7 +45,7 @@ def test_the_page_and_health(site):
 
 def test_latest_and_one_frame(site):
     latest = get(site + "/api/latest")
-    assert latest["detections"] == []
+    assert latest["detections"] == [] and latest["sighted"] == {"Airplane": 1}  # the rejected Sky isn't
     first = get(f"{site}/api/frame/{latest['id'] - 1}")
     assert {d["label"] for d in first["detections"]} == {"Person", "Bird"}
     assert get(f"{site}/img/{first['boxes']}")[:2] == b"\xff\xd8"  # a JPEG
@@ -54,7 +54,7 @@ def test_latest_and_one_frame(site):
 def test_search_by_label_and_the_days_labels(site):
     frames = get(site + "/api/frames?label=person")
     assert len(frames) == 1 and frames[0]["labels"] == {"Bird": 2, "Person": 1}
-    assert len(get(site + "/api/frames")) == 2
+    assert [f["sighted"] for f in get(site + "/api/frames")] == [{"Airplane": 1}, {}]
     assert {row["label"] for row in get(site + "/api/labels?hours=24")} == {"Person", "Bird"}
 
 

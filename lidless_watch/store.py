@@ -3,7 +3,9 @@
 Under DATA: frames/<date>/<HHMMSS>.jpg (the frame as it came) and
 <HHMMSS>.boxes.jpg (with the detections drawn), local time, and watch.db
 (SQLite) indexing both: a row per frame, a row per detection, so the page can
-ask "every frame with a cat in it".
+ask "every frame with a cat in it". Read back, a frame also carries what was
+sighted in the snapshot interval leading up to it (`sighted`), since the zones
+and the verifier leave most snapshots with no detections at all.
 
 A sighting (a moving thing the verifier looked at, judge.py) keeps its crop,
 <HHMMSS.mmm>-<zone>.crop.jpg, and when it was accepted the frame with its path
@@ -184,24 +186,44 @@ class Store:
             row = db.execute("SELECT image FROM frames ORDER BY at DESC LIMIT 1").fetchone()
         return self.path(row["image"]) if row else None
 
-    def frame(self, frame_id: int) -> dict[str, Any] | None:
+    @staticmethod
+    def _sighted(db: sqlite3.Connection, frame_ids: list[int], window: float) -> defaultdict[int, dict[str, int]]:
+        """Each frame's accepted sightings, counted by class: those seen at any
+        time in the window seconds up to the frame."""
+        sighted: defaultdict[int, dict[str, int]] = defaultdict(dict)
+        if not frame_ids:
+            return sighted
+        marks = ",".join("?" * len(frame_ids))
+        for c in db.execute(
+                "SELECT f.id AS frame_id, s.label, COUNT(*) AS n FROM frames f JOIN sightings s "
+                "ON s.accepted = 1 AND s.start <= f.at AND s.end > f.at - ? "
+                f"WHERE f.id IN ({marks}) GROUP BY f.id, s.label ORDER BY n DESC, s.label",
+                (window, *frame_ids)):
+            sighted[c["frame_id"]][c["label"]] = c["n"]
+        return sighted
+
+    def frame(self, frame_id: int, window: float = 60) -> dict[str, Any] | None:
+        """One frame, its detections, and what was sighted in the window seconds up to it."""
         with self._db() as db:
             row = db.execute("SELECT * FROM frames WHERE id = ?", (frame_id,)).fetchone()
             if row is None:
                 return None
             found = db.execute("SELECT label, confidence, x1, y1, x2, y2 FROM detections WHERE frame_id = ? "
                                "ORDER BY confidence DESC", (frame_id,)).fetchall()
+            sighted = self._sighted(db, [frame_id], window)
         return {**dict(row), "detections": [
             {"label": d["label"], "confidence": d["confidence"], "box": [d["x1"], d["y1"], d["x2"], d["y2"]]}
-            for d in found]}
+            for d in found], "sighted": sighted[frame_id]}
 
-    def latest(self) -> dict[str, Any] | None:
+    def latest(self, window: float = 60) -> dict[str, Any] | None:
         with self._db() as db:
             row = db.execute("SELECT id FROM frames ORDER BY at DESC LIMIT 1").fetchone()
-        return self.frame(row["id"]) if row else None
+        return self.frame(row["id"], window) if row else None
 
-    def frames(self, limit: int = 60, before: float | None = None, label: str | None = None) -> list[dict[str, Any]]:
-        """The newest frames (before a time, with a label), each with its labels counted."""
+    def frames(self, limit: int = 60, before: float | None = None, label: str | None = None,
+               window: float = 60) -> list[dict[str, Any]]:
+        """The newest frames (before a time, with a label), each with its labels
+        counted and what was sighted in the window seconds up to it."""
         where, args = [], []
         if before is not None:
             where.append("f.at < ?")
@@ -219,7 +241,8 @@ class Store:
                 for c in db.execute(f"SELECT frame_id, label, COUNT(*) AS n FROM detections WHERE frame_id IN ({marks}) "
                                     "GROUP BY frame_id, label ORDER BY n DESC, label", [r["id"] for r in rows]):
                     labels[c["frame_id"]][c["label"]] = c["n"]
-        return [{**dict(row), "labels": labels[row["id"]]} for row in rows]
+            sighted = self._sighted(db, [r["id"] for r in rows], window)
+        return [{**dict(row), "labels": labels[row["id"]], "sighted": sighted[row["id"]]} for row in rows]
 
     @staticmethod
     def _sighting(row: sqlite3.Row) -> dict[str, Any]:

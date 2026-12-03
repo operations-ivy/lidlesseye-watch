@@ -82,7 +82,7 @@ def main() -> None:
     stop = threading.Event()
     threading.Thread(target=stream.run, args=(stop,), name="stream", daemon=True).start()
     threading.Thread(target=watcher.run, args=(stop,), name="watch", daemon=True).start()
-    server = make_server(store, "", int(env("PORT", "8080")))
+    server = make_server(store, "", int(env("PORT", "8080")), settings.interval)
     log.info("serving", port=server.server_address[1])
     try:
         server.serve_forever()

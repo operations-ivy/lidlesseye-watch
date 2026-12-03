@@ -120,3 +120,18 @@ def test_sightings_keep_their_contrast(store):
     new = store.add_sighting(replace(sighting(time.time()), contrast=31.0, max_contrast=44.0), CROP, scene())
     got = store.sighting(new)
     assert (got["contrast"], got["max_contrast"]) == (31.0, 44.0)
+
+
+def test_a_frame_carries_what_was_sighted_in_the_interval_up_to_it(store):
+    now = time.time()
+    frame_id = add(store, now, found=[])
+    for start, label in ((now - 30, "Airplane"), (now - 20, "Airplane"), (now - 61, "Bird")):  # Bird ends at -59
+        store.add_sighting(sighting(start, label), CROP, scene())
+    store.add_sighting(sighting(now - 90, "Squirrel"), CROP, scene())  # over before the minute
+    store.add_sighting(sighting(now + 5, "Helicopter"), CROP, scene())  # after the frame
+    store.add_sighting(sighting(now - 10, "Sky", accepted=False), CROP, None)  # rejected
+    [got] = store.frames()
+    assert got["labels"] == {} and got["sighted"] == {"Airplane": 2, "Bird": 1}
+    assert store.frame(frame_id)["sighted"] == {"Airplane": 2, "Bird": 1}
+    assert store.frame(frame_id, window=29)["sighted"] == {"Airplane": 2}
+    assert store.latest(window=5)["sighted"] == {}

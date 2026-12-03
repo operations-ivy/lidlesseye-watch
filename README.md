@@ -61,7 +61,9 @@ phone.
 7. **Shown** (`web.py`, `static/index.html`): the last change with its
    targets, the sightings (confirmed, or the rejected ones) with each
    verdict's alternatives, an event log, the day's subjects, and the
-   archive, searchable by kind.
+   archive, searchable by kind. The zones and the verifier leave most
+   snapshots with no detections, so a snapshot is tagged with the targets
+   sighted in the interval up to it (`sighted` in the API), or "no targets".
 
 The models are on the GPU in one worker thread: candidates as they come, the
 snapshot on the minute. Motion runs on the stream's thread, about 11 ms a
