@@ -54,7 +54,8 @@ spec:
                 drop: ["ALL"]
             resources:
               requests: {cpu: 50m, memory: 64Mi}
-              limits: {cpu: "4", memory: 1Gi}
+              # 4 x264 threads peak at ~760 MiB on these stills (2026-12-11).
+              limits: {cpu: "4", memory: 2Gi}
             volumeMounts:
             - {name: scripts, mountPath: /scripts, readOnly: true}
             - {name: data, mountPath: /data}
