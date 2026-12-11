@@ -15,6 +15,8 @@ resources:
   - networkpolicy.yaml
   - podmonitor.yaml
   - dashboard.yaml
+  - collector-deployment.yaml
+  - collector-networkpolicy.yaml
 
 # The zones and classes (watch.yaml, lidless_watch/config.py). The generated
 # name carries a hash of the file, so editing it rolls the pod.
@@ -23,6 +25,12 @@ configMapGenerator:
     namespace: lidlesseye-watch
     files:
       - watch.yaml
+  # The collector's script (collector/collect.py): its hash in the name rolls
+  # the pod when it changes.
+  - name: lidlesseye-collector
+    namespace: lidlesseye-watch
+    files:
+      - collector/collect.py
 
 images:
   - name: whitepatrick/lidlesseye-watch
