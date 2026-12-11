@@ -1,0 +1,35 @@
+# The gallery. In: the page through Traefik. Out: DNS, and lidlesseye's
+# shutter (is the camera held?) and HLS stream (Go live). Nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lidlesseye-gallery
+  namespace: lidlesseye-watch
+spec:
+  podSelector:
+    matchLabels:
+      app: lidlesseye-gallery
+  policyTypes: [Ingress, Egress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: kube-system}
+      podSelector:
+        matchLabels: {app.kubernetes.io/name: traefik}
+    ports:
+    - port: 8080
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: kube-system}
+      podSelector:
+        matchLabels: {k8s-app: kube-dns}
+    ports:
+    - {protocol: UDP, port: 53}
+    - {protocol: TCP, port: 53}
+  - to:
+    - ipBlock:
+        cidr: 192.168.1.232/32  # lidlesseye (DHCP reservation)
+    ports:
+    - {protocol: TCP, port: 8090}
+    - {protocol: TCP, port: 8888}

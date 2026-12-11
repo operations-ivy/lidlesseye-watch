@@ -1,13 +1,26 @@
-"""The collector is a ConfigMap script, not part of the package: load it once
-as the module `collect` so its tests can `import collect`."""
+"""The collector and the gallery are ConfigMap scripts, not part of the
+package: load each once as a module (`collect`, `gallery`) so their tests can
+import them."""
 
 import importlib.util
 import sys
 from pathlib import Path
 
-_PATH = Path(__file__).resolve().parent.parent / "k8s_config" / "collector" / "collect.py"
-if "collect" not in sys.modules:
-    _spec = importlib.util.spec_from_file_location("collect", _PATH)
-    _module = importlib.util.module_from_spec(_spec)
-    sys.modules["collect"] = _module
-    _spec.loader.exec_module(_module)
+_K8S = Path(__file__).resolve().parent.parent / "k8s_config"
+_SCRIPTS = {
+    "collect": _K8S / "collector" / "collect.py",
+    "gallery": _K8S / "gallery" / "gallery.py",  # imports collect, so it stays second
+}
+
+
+def _load(name: str, path: Path) -> None:
+    if name in sys.modules:
+        return
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+
+
+for _name, _path in _SCRIPTS.items():
+    _load(_name, _path)

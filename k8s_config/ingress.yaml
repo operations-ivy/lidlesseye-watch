@@ -6,7 +6,8 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-  # Through the front door (brick-k8s-config front-door/): LAN only.
+  # Through the front door (brick-k8s-config front-door/): LAN only. The
+  # gallery since 2026-12-11; the watcher's page went with the watcher.
   - host: lidlesseye.brick.nozdormu.cloud
     http:
       paths:
@@ -14,6 +15,6 @@ spec:
         pathType: Prefix
         backend:
           service:
-            name: lidlesseye-watch
+            name: lidlesseye-gallery
             port:
               number: 80
