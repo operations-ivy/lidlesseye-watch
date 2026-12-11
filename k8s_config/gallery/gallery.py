@@ -145,9 +145,9 @@ def exif_thumbnail(jpeg: bytes) -> bytes | None:
     The EXIF block is the APP1 segment right after the start marker; the
     thumbnail is the only JPEG inside it.
     """
-    if jpeg[:4] != b"\xff\xd8\xff\xe1":
+    if not jpeg.startswith(b"\xff\xd8\xff\xe1"):  # start of image, then APP1
         return None
-    end = 4 + int.from_bytes(jpeg[4:6], "big")
+    end = 4 + int.from_bytes(jpeg[4:6], "big")  # APP1's length counts its own two bytes
     app1 = jpeg[6:end]
     start = app1.find(b"\xff\xd8\xff")
     stop = app1.rfind(b"\xff\xd9")
@@ -200,22 +200,25 @@ class Live:
             self.cached = (time.monotonic(), answer)
         return answer
 
+    def refusal(self, sun: dict[str, dict[str, str]], now: datetime) -> str | None:
+        """Why the live view may not play now, or None when it may."""
+        if (w := window_now(sun, now)) is not None:
+            return f"{w.kind} window, {w.start:%H:%M}-{w.end:%H:%M}: the camera is taking photos"
+        status = self.shutter()
+        if "error" in status:
+            return "the camera's shutter isn't answering"
+        if status.get("hold_until"):
+            until = datetime.fromtimestamp(status["hold_until"], collect.TZ)
+            return f"the camera is held for photos until {until:%H:%M}"
+        return None
+
     def check(self) -> dict:
         now = self.clock()
         sun = read_json(self.root / "sun.json") or {}
+        reason = self.refusal(sun, now)
         nxt = next_window(sun, now)
-        state = {"allowed": True, "reason": None,
-                 "next": nxt and {"kind": nxt.kind, "start": nxt.start.isoformat(), "end": nxt.end.isoformat()}}
-        if (w := window_now(sun, now)) is not None:
-            state.update(allowed=False, reason=f"{w.kind} window, {w.start:%H:%M}-{w.end:%H:%M}: the camera is taking photos")
-            return state
-        status = self.shutter()
-        if "error" in status:
-            state.update(allowed=False, reason="the camera's shutter isn't answering")
-        elif status.get("hold_until"):
-            until = datetime.fromtimestamp(status["hold_until"], collect.TZ)
-            state.update(allowed=False, reason=f"the camera is held for photos until {until:%H:%M}")
-        return state
+        return {"allowed": reason is None, "reason": reason,
+                "next": {"kind": nxt.kind, "start": nxt.start.isoformat(), "end": nxt.end.isoformat()} if nxt else None}
 
 
 def shutter_status() -> dict:
@@ -224,6 +227,40 @@ def shutter_status() -> dict:
 
 
 # --- the server --------------------------------------------------------------
+
+class Refused(Exception):
+    """A request this server turns down: its status and why."""
+
+    def __init__(self, code: HTTPStatus, message: str | None = None):
+        super().__init__(message or code.phrase)
+        self.code = code
+
+
+def parse_feedback(root: Path, kind: str, length: str | None, read: Callable[[int], bytes]) -> tuple[str, int, str]:
+    """A PUT /api/feedback request's image, vote and note, or Refused."""
+    # A JSON body only: a page elsewhere can't send one here without a preflight, which this refuses.
+    if kind.split(";")[0].strip() != "application/json":
+        raise Refused(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+    try:
+        size = int(length or 0)
+    except ValueError:
+        raise Refused(HTTPStatus.BAD_REQUEST, "bad Content-Length") from None
+    if not 0 < size <= 16384:
+        raise Refused(HTTPStatus.BAD_REQUEST, "body too big or empty")
+    try:
+        body = json.loads(read(size))
+        image, vote, note = body["image"], body.get("vote", 0), body.get("note", "")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Refused(HTTPStatus.BAD_REQUEST, "want {image, vote, note}") from None
+    if not isinstance(image, str) or not IMAGE.fullmatch(image) or not (root / image).is_file():
+        raise Refused(HTTPStatus.NOT_FOUND, "no such image")
+    if isinstance(vote, bool) or vote not in (-1, 0, 1) or not isinstance(note, str):
+        raise Refused(HTTPStatus.BAD_REQUEST, "vote is -1, 0 or 1; note is text")
+    note = note.strip()
+    if len(note) > NOTE_MAX:
+        raise Refused(HTTPStatus.BAD_REQUEST, f"note over {NOTE_MAX} characters")
+    return image, vote, note
+
 
 class Gallery(BaseHTTPRequestHandler):
     server_version = "lidlesseye-gallery"
@@ -247,11 +284,11 @@ class Gallery(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def json(self, value, code: int = 200) -> None:
+    def send_json(self, value, code: int = HTTPStatus.OK) -> None:
         self.send(code, json.dumps(value).encode(), "application/json")
 
     def error(self, code: HTTPStatus, message: str | None = None) -> None:
-        self.json({"error": message or code.phrase}, code)
+        self.send_json({"error": message or code.phrase}, code)
 
     def do_HEAD(self):
         self.do_GET()
@@ -260,21 +297,24 @@ class Gallery(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         path = url.path
         if path == "/":
-            self.send(200, INDEX.read_bytes(), "text/html; charset=utf-8",
+            self.send(HTTPStatus.OK, INDEX.read_bytes(), "text/html; charset=utf-8",
                       extra={"Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; "
                                                         "script-src 'self' 'unsafe-inline'; img-src 'self'; "
                                                         "font-src data:; media-src 'self' blob:; worker-src blob:"})
         elif path == "/healthz":
-            self.send(200, b"ok\n", "text/plain")
+            self.send(HTTPStatus.OK, b"ok\n", "text/plain")
         elif path == "/api/windows":
-            self.json(windows(self.root))
+            self.send_json(windows(self.root))
         elif m := re.fullmatch(r"/api/windows/([^/]+)/([^/]+)", path):
             detail = window_detail(self.root, m[1], m[2], self.feedback)
-            self.json(detail) if detail else self.error(HTTPStatus.NOT_FOUND)
+            if detail is None:
+                self.error(HTTPStatus.NOT_FOUND)
+            else:
+                self.send_json(detail)
         elif path == "/api/feedback":
-            self.json(self.feedback.under(""))
+            self.send_json(self.feedback.under(""))
         elif path == "/api/live":
-            self.json(self.live.check())
+            self.send_json(self.live.check())
         elif path.startswith("/raw/"):
             self.image(path.removeprefix("/"), thumb="thumb" in parse_qs(url.query, keep_blank_values=True))
         elif path.startswith("/live/"):
@@ -284,42 +324,34 @@ class Gallery(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         if urlsplit(self.path).path != "/api/feedback":
-            return self.error(HTTPStatus.NOT_FOUND)
-        # A JSON body only: a page elsewhere can't send one here without a preflight, which this refuses.
-        if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
-            return self.error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
-        length = int(self.headers.get("Content-Length") or 0)
-        if not 0 < length <= 16384:
-            return self.error(HTTPStatus.BAD_REQUEST, "body too big or empty")
+            self.error(HTTPStatus.NOT_FOUND)
+            return
         try:
-            body = json.loads(self.rfile.read(length))
-            image, vote, note = body["image"], body.get("vote", 0), body.get("note", "")
-        except (ValueError, KeyError, TypeError):
-            return self.error(HTTPStatus.BAD_REQUEST, "want {image, vote, note}")
-        if not isinstance(image, str) or not IMAGE.fullmatch(image) or not (self.root / image).is_file():
-            return self.error(HTTPStatus.NOT_FOUND, "no such image")
-        if vote not in (-1, 0, 1) or isinstance(vote, bool) or not isinstance(note, str):
-            return self.error(HTTPStatus.BAD_REQUEST, "vote is -1, 0 or 1; note is text")
-        note = note.strip()
-        if len(note) > NOTE_MAX:
-            return self.error(HTTPStatus.BAD_REQUEST, f"note over {NOTE_MAX} characters")
-        self.json(self.feedback.put(image, vote, note))
+            image, vote, note = parse_feedback(self.root, self.headers.get("Content-Type", ""),
+                                               self.headers.get("Content-Length"), self.rfile.read)
+        except Refused as e:
+            self.error(e.code, str(e))
+            return
+        self.send_json(self.feedback.put(image, vote, note))
 
     def image(self, rel: str, thumb: bool) -> None:
         if not IMAGE.fullmatch(rel) or not (self.root / rel).is_file():
-            return self.error(HTTPStatus.NOT_FOUND)
+            self.error(HTTPStatus.NOT_FOUND)
+            return
         data = (self.root / rel).read_bytes()
         if thumb:
             data = exif_thumbnail(data) or data
-        self.send(200, data, "image/jpeg", cache="public, max-age=604800, immutable")
+        self.send(HTTPStatus.OK, data, "image/jpeg", cache="public, max-age=604800, immutable")
 
     def proxy(self, rest: str, query: str) -> None:
         """MediaMTX's HLS page, player and stream, unless the camera is busy."""
         if not HLS_PATH.fullmatch(rest):
-            return self.error(HTTPStatus.NOT_FOUND)
+            self.error(HTTPStatus.NOT_FOUND)
+            return
         state = self.live.check()
         if not state["allowed"]:
-            return self.error(HTTPStatus.LOCKED, state["reason"])
+            self.error(HTTPStatus.LOCKED, state["reason"])
+            return
         url = f"{self.hls}/{rest}" + (f"?{query}" if query else "")
         try:
             with urllib.request.urlopen(url, timeout=30) as resp:
@@ -327,7 +359,8 @@ class Gallery(BaseHTTPRequestHandler):
         except urllib.error.HTTPError as e:
             body, code, headers = e.read(), e.code, e.headers
         except OSError as e:
-            return self.error(HTTPStatus.BAD_GATEWAY, f"the camera's stream: {e}")
+            self.error(HTTPStatus.BAD_GATEWAY, f"the camera's stream: {e}")
+            return
         self.send(code, body, headers.get("Content-Type", "application/octet-stream"),
                   cache=headers.get("Cache-Control", "no-store"))
 

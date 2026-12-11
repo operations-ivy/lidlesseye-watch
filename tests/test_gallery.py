@@ -96,7 +96,8 @@ def test_feedback_updates_and_clears(feedback):
     image = "raw/2026-12-11/sunrise/0714/1-ev+0.jpg"
     feedback.put(image, 1, "")
     feedback.put(image, -1, "roof too dark")
-    assert feedback.under("raw/")[image] | {"updated": None} == {"vote": -1, "note": "roof too dark", "updated": None}
+    stored = feedback.under("raw/")[image]
+    assert (stored["vote"], stored["note"]) == (-1, "roof too dark")
     feedback.put(image, 0, "")
     assert feedback.under("") == {}
 
@@ -140,7 +141,7 @@ def test_live_allowed(root):
 
 def test_live_refused_in_a_window(root):
     def status():
-        raise AssertionError("no need to ask the shutter")
+        pytest.fail("no need to ask the shutter during a window")
     state = live(root, "2026-12-11T07:00", status).check()
     assert not state["allowed"] and "sunrise window, 06:44-07:24" in state["reason"]
 
@@ -159,7 +160,12 @@ def test_live_refused_when_shutter_is_down(root):
 
 def test_live_reuses_the_shutters_answer(root):
     calls = []
-    lv = live(root, "2026-12-11T10:00", lambda: calls.append(1) or {"hold_until": None})
+
+    def status():
+        calls.append(1)
+        return {"hold_until": None}
+
+    lv = live(root, "2026-12-11T10:00", status)
     lv.check()
     lv.check()
     assert len(calls) == 1
@@ -264,3 +270,9 @@ def test_live_proxy(site):
     assert code == 423 and "sunset window" in json.loads(body)["error"]
     assert not json.loads(call(f"{base}/api/live")[2])["allowed"]
 
+
+
+def test_parse_feedback_bad_length(root):
+    with pytest.raises(gallery.Refused) as e:
+        gallery.parse_feedback(root, "application/json", "lots", lambda n: b"")
+    assert e.value.code == 400
