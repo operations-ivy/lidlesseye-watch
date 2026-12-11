@@ -2,8 +2,8 @@
 
 It shows every sunrise and sunset window the collector kept: first its stop
 motion (DATA/timelapse/<date>-<kind>.mp4, timelapse/timelapse.sh), then a
-bracket a minute (DATA/raw/<date>/<kind>/<HHMM>/). It takes a thumbs up or down and a
-note on any image (the user, 2026-12-11). Nothing acts on the feedback: it is
+bracket a minute (DATA/raw/<date>/<kind>/<HHMM>/). It takes a thumbs up or
+down and a note on any image (the user, 2026-12-11). Nothing acts on the feedback: it is
 kept in SQLite (FEEDBACK, a local-path volume, not backed up) to train and
 tune future images by.
 
@@ -30,6 +30,7 @@ from datetime import datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import parse_qs, urlsplit
 
 import collect
@@ -149,8 +150,10 @@ def window_detail(root: Path, day: str, kind: str, feedback: Feedback) -> dict |
         shots.append({"minute": shot.name, "offset": info.get("offset_minutes"),
                       "metered": info.get("metered"),
                       "files": [f for f in files if (shot / f).is_file()]})
-    return {"date": day, "kind": kind, "window": read_json(folder / "window.json"),
-            "timelapse": timelapse(root, day, kind), "shots": shots, "feedback": feedback.under(f"raw/{day}/{kind}/")}
+    return {"date": day, "kind": kind,
+            "window": read_json(folder / "window.json"),
+            "timelapse": timelapse(root, day, kind),
+            "shots": shots, "feedback": feedback.under(f"raw/{day}/{kind}/")}
 
 
 def exif_thumbnail(jpeg: bytes) -> bytes | None:
@@ -221,8 +224,9 @@ class Live:
         status = self.shutter()
         if "error" in status:
             return "the camera's shutter isn't answering"
-        if until := status.get("hold_until"):  # ISO 8601, in UTC
-            return f"the camera is held for photos until {datetime.fromisoformat(until).astimezone(collect.TZ):%H:%M}"
+        if raw := status.get("hold_until"):  # ISO 8601, in UTC
+            until = datetime.fromisoformat(raw).astimezone(collect.TZ)
+            return f"the camera is held for photos until {until:%H:%M}"
         return None
 
     def check(self) -> dict:
@@ -240,6 +244,14 @@ def shutter_status() -> dict:
 
 
 # --- the server --------------------------------------------------------------
+
+def copy_range(src: BinaryIO, start: int, length: int, out: BinaryIO) -> None:
+    """length bytes of src from start, to out, a chunk at a time."""
+    src.seek(start)
+    while length > 0 and (chunk := src.read(min(CHUNK, length))):
+        out.write(chunk)
+        length -= len(chunk)
+
 
 def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
     """A Range header's one span as (first, last) byte, None for the whole
@@ -397,12 +409,11 @@ class Gallery(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command == "HEAD":
             return
-        with path.open("rb") as f:
-            f.seek(start)
-            left = end - start + 1
-            while left > 0 and (chunk := f.read(min(CHUNK, left))):
-                self.wfile.write(chunk)
-                left -= len(chunk)
+        try:
+            with path.open("rb") as f:
+                copy_range(f, start, end - start + 1, self.wfile)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # a browser seeking or looping drops a request mid-video: routine
 
     def proxy(self, rest: str, query: str) -> None:
         """MediaMTX's HLS page, player and stream, unless the camera is busy."""

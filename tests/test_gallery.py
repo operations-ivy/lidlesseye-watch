@@ -1,5 +1,6 @@
 """The gallery (k8s_config/gallery/gallery.py): windows, feedback, live, the server."""
 
+import io
 import json
 import threading
 import urllib.error
@@ -16,7 +17,7 @@ TZ = gallery.collect.TZ
 SUN = {"2026-12-11": {"sunrise": "2026-12-11T07:14", "sunset": "2026-12-11T16:51"},
        "2026-12-12": {"sunrise": "2026-12-12T07:14", "sunset": "2026-12-12T16:51"}}
 THUMB = b"\xff\xd8\xff\xdbTHUMB\xff\xd9"
-VIDEO = bytes(range(256)) * 4  # 1 KiB standing in for an MP4
+MP4_BYTES = bytes(range(256)) * 4  # 1 KiB standing in for an MP4
 
 
 def at(text: str) -> datetime:
@@ -50,7 +51,7 @@ def root(tmp_path: Path) -> Path:
     bracket(tmp_path, "2026-12-10", "sunset", "1650", -1)
     (tmp_path / "sun.json").write_text(json.dumps(SUN))
     (tmp_path / "timelapse").mkdir()
-    (tmp_path / "timelapse/2026-12-11-sunrise.mp4").write_bytes(VIDEO)
+    (tmp_path / "timelapse/2026-12-11-sunrise.mp4").write_bytes(MP4_BYTES)
     return tmp_path
 
 
@@ -293,6 +294,12 @@ def test_byte_range(header, span):
     assert gallery.byte_range(header, 1024) == span
 
 
+def test_copy_range():
+    out = io.BytesIO()
+    gallery.copy_range(io.BytesIO(MP4_BYTES * 100), 1000, 70_000, out)
+    assert out.getvalue() == (MP4_BYTES * 100)[1000:71_000]
+
+
 def test_byte_range_unsatisfiable():
     with pytest.raises(ValueError):
         gallery.byte_range("bytes=2000-", 1024)
@@ -311,11 +318,11 @@ def test_the_stop_motion(site):
     base, _ = site
     url = f"{base}/timelapse/2026-12-11-sunrise.mp4"
     code, headers, body = ranged(url)
-    assert (code, body, headers["Content-Type"], headers["Accept-Ranges"]) == (200, VIDEO, "video/mp4", "bytes")
+    assert (code, body, headers["Content-Type"], headers["Accept-Ranges"]) == (200, MP4_BYTES, "video/mp4", "bytes")
     code, headers, body = ranged(url, "bytes=1000-")
-    assert (code, body, headers["Content-Range"]) == (206, VIDEO[1000:], "bytes 1000-1023/1024")
+    assert (code, body, headers["Content-Range"]) == (206, MP4_BYTES[1000:], "bytes 1000-1023/1024")
     assert ranged(url, "bytes=5000-")[0] == 416
     detail = json.loads(call(f"{base}/api/windows/2026-12-11/sunrise")[2])
-    assert ranged(f"{base}/{detail['timelapse']}")[2] == VIDEO  # the versioned URL the page uses
+    assert ranged(f"{base}/{detail['timelapse']}")[2] == MP4_BYTES  # the versioned URL the page uses
     for bad in ("2026-12-11-sunset.mp4", "..%2Fsun.json", "2026-12-11-sunrise.mkv"):
         assert ranged(f"{base}/timelapse/{bad}")[0] == 404, bad
