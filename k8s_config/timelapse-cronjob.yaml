@@ -1,0 +1,84 @@
+# The stop motion (timelapse/timelapse.sh, the user, 2026-12-11): every five
+# minutes, each finished sunrise or sunset window without a video gets one,
+# DATA/timelapse/<date>-<kind>.mp4, the first thing the gallery shows. A run
+# with nothing new to make takes a second. The same pinned ffmpeg as
+# brick-k8s-config's camera snapshots, on bricktop beside the brackets.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: lidlesseye-timelapse
+  namespace: lidlesseye-watch
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: America/New_York
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app: lidlesseye-timelapse
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            kubernetes.io/hostname: bricktop
+          tolerations:
+          - {key: chuck.io/amd64, operator: Exists, effect: NoSchedule}
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000  # owns /srv/ssd2/lidlesseye-watch on bricktop
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: timelapse
+            # linuxserver's ffmpeg 9.0.2 (2026-11-06), pinned by digest.
+            image: docker.io/linuxserver/ffmpeg:9.0.2-cli-ls89@sha256:822d04f0b2d0c4847430f5cc90f20ea48be866bb502ece63fdeb729400bf5361
+            imagePullPolicy: IfNotPresent
+            command: ["/bin/bash", "/scripts/timelapse.sh"]
+            env:
+            - {name: DATA, value: /data}
+            - {name: FPS, value: "6"}
+            - {name: TZ, value: America/New_York}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests: {cpu: 50m, memory: 64Mi}
+              limits: {cpu: "4", memory: 1Gi}
+            volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+          volumes:
+          - name: scripts
+            configMap:
+              name: lidlesseye-timelapse
+          - name: data
+            hostPath:
+              path: /srv/ssd2/lidlesseye-watch
+              type: Directory
+          - name: tmp
+            emptyDir:
+              sizeLimit: 64Mi
+---
+# It needs no network at all: in or out.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lidlesseye-timelapse
+  namespace: lidlesseye-watch
+spec:
+  podSelector:
+    matchLabels:
+      app: lidlesseye-timelapse
+  policyTypes: [Ingress, Egress]

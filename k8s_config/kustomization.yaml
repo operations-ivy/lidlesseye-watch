@@ -20,6 +20,7 @@ resources:
   - gallery-deployment.yaml
   - gallery-service.yaml
   - gallery-networkpolicy.yaml
+  - timelapse-cronjob.yaml
 
 # The zones and classes (watch.yaml, lidless_watch/config.py). The generated
 # name carries a hash of the file, so editing it rolls the pod.
@@ -40,6 +41,11 @@ configMapGenerator:
     files:
       - gallery/gallery.py
       - gallery/index.html
+  # The stop motion's script (timelapse/).
+  - name: lidlesseye-timelapse
+    namespace: lidlesseye-watch
+    files:
+      - timelapse/timelapse.sh
 
 images:
   - name: whitepatrick/lidlesseye-watch
