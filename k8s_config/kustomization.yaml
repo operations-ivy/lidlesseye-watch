@@ -17,6 +17,9 @@ resources:
   - dashboard.yaml
   - collector-deployment.yaml
   - collector-networkpolicy.yaml
+  - gallery-deployment.yaml
+  - gallery-service.yaml
+  - gallery-networkpolicy.yaml
 
 # The zones and classes (watch.yaml, lidless_watch/config.py). The generated
 # name carries a hash of the file, so editing it rolls the pod.
@@ -31,6 +34,12 @@ configMapGenerator:
     namespace: lidlesseye-watch
     files:
       - collector/collect.py
+  # The gallery's server and page (gallery/).
+  - name: lidlesseye-gallery
+    namespace: lidlesseye-watch
+    files:
+      - gallery/gallery.py
+      - gallery/index.html
 
 images:
   - name: whitepatrick/lidlesseye-watch

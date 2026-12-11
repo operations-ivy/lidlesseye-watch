@@ -1,0 +1,101 @@
+# The gallery (gallery/gallery.py, the user's design of 2026-12-11): the
+# sunrise and sunset brackets the collector keeps, a thumbs up or down and a
+# note on each image, and "Go live" (the camera's stream, refused during a
+# window). Standard library only, on the stock Python image, like the
+# collector, whose window maths it imports (its ConfigMap is mounted too).
+#
+# The feedback is in SQLite on its own local-path volume on bricktop: kept to
+# train and tune future images by, not backed up ("somewhat temporary", the
+# user). Export it with `curl https://lidlesseye.brick.nozdormu.cloud/api/feedback`.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lidlesseye-feedback
+  namespace: lidlesseye-watch
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lidlesseye-gallery
+  namespace: lidlesseye-watch
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # one writer on the volume
+  selector:
+    matchLabels:
+      app: lidlesseye-gallery
+  template:
+    metadata:
+      labels:
+        app: lidlesseye-gallery
+    spec:
+      # The brackets are on bricktop.
+      nodeSelector:
+        kubernetes.io/hostname: bricktop
+      tolerations:
+      - {key: chuck.io/amd64, operator: Exists, effect: NoSchedule}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: gallery
+        image: python:3.11-slim-bookworm@sha256:a36c24f9cbdf4fd0f52d67f0823eeac19c2028c637cecc392d97f980d4fec56b
+        imagePullPolicy: IfNotPresent
+        command: ["python", "-u", "/gallery/gallery.py"]
+        env:
+        - {name: PYTHONPATH, value: /collector}
+        - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+        - {name: DATA, value: /data}
+        - {name: FEEDBACK, value: /feedback/feedback.db}
+        - {name: SHUTTER, value: "http://lidlesseye:8090"}
+        - {name: HLS, value: "http://lidlesseye:8888/cam"}
+        - {name: TZ, value: America/New_York}
+        ports:
+        - {name: http, containerPort: 8080}
+        readinessProbe:
+          httpGet: {path: /healthz, port: http}
+          periodSeconds: 10
+        livenessProbe:
+          httpGet: {path: /healthz, port: http}
+          periodSeconds: 30
+          failureThreshold: 4
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 256Mi}
+        volumeMounts:
+        - {name: gallery, mountPath: /gallery, readOnly: true}
+        - {name: collector, mountPath: /collector, readOnly: true}
+        - {name: data, mountPath: /data, readOnly: true}
+        - {name: feedback, mountPath: /feedback}
+      volumes:
+      - name: gallery
+        configMap:
+          name: lidlesseye-gallery
+      - name: collector
+        configMap:
+          name: lidlesseye-collector
+      - name: data
+        hostPath:
+          path: /srv/ssd2/lidlesseye-watch
+          type: Directory
+      - name: feedback
+        persistentVolumeClaim:
+          claimName: lidlesseye-feedback
