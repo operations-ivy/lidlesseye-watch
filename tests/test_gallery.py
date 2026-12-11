@@ -16,6 +16,7 @@ TZ = gallery.collect.TZ
 SUN = {"2026-12-11": {"sunrise": "2026-12-11T07:14", "sunset": "2026-12-11T16:51"},
        "2026-12-12": {"sunrise": "2026-12-12T07:14", "sunset": "2026-12-12T16:51"}}
 THUMB = b"\xff\xd8\xff\xdbTHUMB\xff\xd9"
+VIDEO = bytes(range(256)) * 4  # 1 KiB standing in for an MP4
 
 
 def at(text: str) -> datetime:
@@ -48,6 +49,8 @@ def root(tmp_path: Path) -> Path:
     bracket(tmp_path, "2026-12-11", "sunset", "1636", -15)  # still running: no window.json
     bracket(tmp_path, "2026-12-10", "sunset", "1650", -1)
     (tmp_path / "sun.json").write_text(json.dumps(SUN))
+    (tmp_path / "timelapse").mkdir()
+    (tmp_path / "timelapse/2026-12-11-sunrise.mp4").write_bytes(VIDEO)
     return tmp_path
 
 
@@ -67,6 +70,8 @@ def test_windows_newest_first(root):
     assert done["done"] and done["kept"] == 3 and done["minutes"] == 40
     assert done["cover"] == "raw/2026-12-11/sunrise/0714/1-ev+0.jpg"  # the sun's minute
     assert running["cover"] == "raw/2026-12-11/sunset/1636/1-ev+0.jpg"  # no event yet: the middle
+    assert done["timelapse"].startswith("timelapse/2026-12-11-sunrise.mp4?v=")
+    assert running["timelapse"] is None
 
 
 def test_window_detail(root, feedback):
@@ -147,7 +152,8 @@ def test_live_refused_in_a_window(root):
 
 
 def test_live_refused_while_held(root):
-    until = at("2026-12-11T10:30").timestamp()
+    # The shutter's /status gives the time in UTC, ISO 8601.
+    until = "2026-12-11T15:30:00.123456+00:00"
     state = live(root, "2026-12-11T10:00", lambda: {"hold_until": until}).check()
     assert not state["allowed"] and "until 10:30" in state["reason"]
 
@@ -276,3 +282,40 @@ def test_parse_feedback_bad_length(root):
     with pytest.raises(gallery.Refused) as e:
         gallery.parse_feedback(root, "application/json", "lots", lambda n: b"")
     assert e.value.code == 400
+
+
+@pytest.mark.parametrize(("header", "span"), [
+    (None, None), ("bytes=0-", (0, 1023)), ("bytes=0-1", (0, 1)), ("bytes=100-99999", (100, 1023)),
+    ("bytes=-24", (1000, 1023)), ("bytes=-5000", (0, 1023)), ("items=0-5", None), ("bytes=-", None),
+    ("bytes=0-1,5-9", None),  # several spans: the whole file instead
+])
+def test_byte_range(header, span):
+    assert gallery.byte_range(header, 1024) == span
+
+
+def test_byte_range_unsatisfiable():
+    with pytest.raises(ValueError):
+        gallery.byte_range("bytes=2000-", 1024)
+
+
+def ranged(url: str, span: str | None = None):
+    req = urllib.request.Request(url, headers={"Range": span} if span else {})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.status, resp.headers, resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read()
+
+
+def test_the_stop_motion(site):
+    base, _ = site
+    url = f"{base}/timelapse/2026-12-11-sunrise.mp4"
+    code, headers, body = ranged(url)
+    assert (code, body, headers["Content-Type"], headers["Accept-Ranges"]) == (200, VIDEO, "video/mp4", "bytes")
+    code, headers, body = ranged(url, "bytes=1000-")
+    assert (code, body, headers["Content-Range"]) == (206, VIDEO[1000:], "bytes 1000-1023/1024")
+    assert ranged(url, "bytes=5000-")[0] == 416
+    detail = json.loads(call(f"{base}/api/windows/2026-12-11/sunrise")[2])
+    assert ranged(f"{base}/{detail['timelapse']}")[2] == VIDEO  # the versioned URL the page uses
+    for bad in ("2026-12-11-sunset.mp4", "..%2Fsun.json", "2026-12-11-sunrise.mkv"):
+        assert ranged(f"{base}/timelapse/{bad}")[0] == 404, bad

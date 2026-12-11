@@ -1,7 +1,8 @@
 """The photographer's gallery: lidlesseye.brick.nozdormu.cloud.
 
-It shows every sunrise and sunset window the collector kept, a bracket a
-minute (DATA/raw/<date>/<kind>/<HHMM>/), and takes a thumbs up or down and a
+It shows every sunrise and sunset window the collector kept: first its stop
+motion (DATA/timelapse/<date>-<kind>.mp4, timelapse/timelapse.sh), then a
+bracket a minute (DATA/raw/<date>/<kind>/<HHMM>/). It takes a thumbs up or down and a
 note on any image (the user, 2026-12-11). Nothing acts on the feedback: it is
 kept in SQLite (FEEDBACK, a local-path volume, not backed up) to train and
 tune future images by.
@@ -47,6 +48,8 @@ KINDS = tuple(collect.WINDOWS)
 # raw/<date>/<kind>/<HHMM>/<file>: the only images there are, so far.
 IMAGE = re.compile(r"raw/(\d{4}-\d{2}-\d{2})/(sunrise|sunset)/(\d{4})/(\d-ev[+-]\d+(?:\.\d+)?\.jpg)")
 HLS_PATH = re.compile(r"[A-Za-z0-9_.-]*")
+VIDEO = re.compile(r"\d{4}-\d{2}-\d{2}-(?:sunrise|sunset)\.mp4")
+CHUNK = 1 << 16
 
 log = logging.getLogger("gallery")
 
@@ -98,6 +101,16 @@ def read_json(path: Path) -> dict | None:
         return None
 
 
+def timelapse(root: Path, day: str, kind: str) -> str | None:
+    """The window's stop motion, versioned by its time (it's made again
+    when the window is), or None while it isn't made yet."""
+    video = root / "timelapse" / f"{day}-{kind}.mp4"
+    try:
+        return f"timelapse/{video.name}?v={video.stat().st_mtime_ns}"
+    except OSError:
+        return None
+
+
 def windows(root: Path) -> list[dict]:
     """Every window kept, newest first; one still running has no window.json yet."""
     found = []
@@ -110,7 +123,8 @@ def windows(root: Path) -> list[dict]:
             info = read_json(folder / "window.json") or {}
             found.append({"date": day.name, "kind": kind, "event": info.get("event"),
                           "kept": len(shots), "minutes": info.get("minutes"),
-                          "cover": cover(folder, shots, info.get("event")), "done": bool(info)})
+                          "cover": cover(folder, shots, info.get("event")), "done": bool(info),
+                          "timelapse": timelapse(root, day.name, kind)})
     return found
 
 
@@ -136,7 +150,7 @@ def window_detail(root: Path, day: str, kind: str, feedback: Feedback) -> dict |
                       "metered": info.get("metered"),
                       "files": [f for f in files if (shot / f).is_file()]})
     return {"date": day, "kind": kind, "window": read_json(folder / "window.json"),
-            "shots": shots, "feedback": feedback.under(f"raw/{day}/{kind}/")}
+            "timelapse": timelapse(root, day, kind), "shots": shots, "feedback": feedback.under(f"raw/{day}/{kind}/")}
 
 
 def exif_thumbnail(jpeg: bytes) -> bytes | None:
@@ -207,9 +221,8 @@ class Live:
         status = self.shutter()
         if "error" in status:
             return "the camera's shutter isn't answering"
-        if status.get("hold_until"):
-            until = datetime.fromtimestamp(status["hold_until"], collect.TZ)
-            return f"the camera is held for photos until {until:%H:%M}"
+        if until := status.get("hold_until"):  # ISO 8601, in UTC
+            return f"the camera is held for photos until {datetime.fromisoformat(until).astimezone(collect.TZ):%H:%M}"
         return None
 
     def check(self) -> dict:
@@ -227,6 +240,21 @@ def shutter_status() -> dict:
 
 
 # --- the server --------------------------------------------------------------
+
+def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
+    """A Range header's one span as (first, last) byte, None for the whole
+    file (no header, or one this ignores), ValueError when it can't be met."""
+    m = re.fullmatch(r"bytes=(\d*)-(\d*)", (header or "").strip())
+    if not m or not (m[1] or m[2]):
+        return None
+    if m[1]:
+        first, last = int(m[1]), min(int(m[2]) if m[2] else size - 1, size - 1)
+    else:  # the last N bytes
+        first, last = max(size - int(m[2]), 0), size - 1
+    if first > last:
+        raise ValueError(header)
+    return first, last
+
 
 class Refused(Exception):
     """A request this server turns down: its status and why."""
@@ -317,6 +345,8 @@ class Gallery(BaseHTTPRequestHandler):
             self.send_json(self.live.check())
         elif path.startswith("/raw/"):
             self.image(path.removeprefix("/"), thumb="thumb" in parse_qs(url.query, keep_blank_values=True))
+        elif path.startswith("/timelapse/"):
+            self.video(path.removeprefix("/timelapse/"))
         elif path.startswith("/live/"):
             self.proxy(path.removeprefix("/live/"), url.query)
         else:
@@ -342,6 +372,37 @@ class Gallery(BaseHTTPRequestHandler):
         if thumb:
             data = exif_thumbnail(data) or data
         self.send(HTTPStatus.OK, data, "image/jpeg", cache="public, max-age=604800, immutable")
+
+    def video(self, name: str) -> None:
+        """A stop motion, in byte ranges when asked: browsers seek and loop video that way."""
+        path = self.root / "timelapse" / name
+        if not VIDEO.fullmatch(name) or not path.is_file():
+            self.error(HTTPStatus.NOT_FOUND)
+            return
+        size = path.stat().st_size
+        try:
+            span = byte_range(self.headers.get("Range"), size)
+        except ValueError:
+            self.send(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE, b"", "text/plain",
+                      extra={"Content-Range": f"bytes */{size}"})
+            return
+        start, end = span or (0, size - 1)
+        self.send_response(HTTPStatus.PARTIAL_CONTENT if span else HTTPStatus.OK)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "public, max-age=604800, immutable")  # the URL carries its version
+        if span:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with path.open("rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0 and (chunk := f.read(min(CHUNK, left))):
+                self.wfile.write(chunk)
+                left -= len(chunk)
 
     def proxy(self, rest: str, query: str) -> None:
         """MediaMTX's HLS page, player and stream, unless the camera is busy."""
