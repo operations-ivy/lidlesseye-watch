@@ -8,7 +8,9 @@ metadata:
   name: lidlesseye-watch
   namespace: lidlesseye-watch
 spec:
-  replicas: 1
+  # 0 since 2026-12-10 (the user): the watching is scrapped; the repo becomes
+  # the sunrise and sunset photographer, and this frees the GPU for it.
+  replicas: 0
   strategy:
     type: Recreate
   selector:
