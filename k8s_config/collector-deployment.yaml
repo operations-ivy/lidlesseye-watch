@@ -1,0 +1,73 @@
+# The collector (collector/collect.py, the user's design of 2026-12-10): every
+# sunrise and sunset window, a five-shot bracket a minute from lidlesseye's
+# shutter, kept raw in /srv/ssd2/lidlesseye-watch/raw for the processing
+# modules. No GPU: it only waits, asks and downloads. Standard library only,
+# on the stock Python image (the same one the Dockerfile pins), until the
+# photographer has its own image. One pod: one hold on the camera.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lidlesseye-collector
+  namespace: lidlesseye-watch
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: lidlesseye-collector
+  template:
+    metadata:
+      labels:
+        app: lidlesseye-collector
+    spec:
+      # The store is on bricktop.
+      nodeSelector:
+        kubernetes.io/hostname: bricktop
+      tolerations:
+      - {key: chuck.io/amd64, operator: Exists, effect: NoSchedule}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000  # owns /srv/ssd2/lidlesseye-watch on bricktop
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: collect
+        image: python:3.11-slim-bookworm@sha256:a36c24f9cbdf4fd0f52d67f0823eeac19c2028c637cecc392d97f980d4fec56b
+        imagePullPolicy: IfNotPresent
+        command: ["python", "-u", "/collector/collect.py"]
+        env:
+        - name: SHUTTER
+          value: http://lidlesseye:8090
+        - name: DATA
+          value: /data
+        - name: TZ
+          value: America/New_York
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        envFrom:
+        # LATITUDE and LONGITUDE, to two decimals (brick-k8s-secrets).
+        - secretRef:
+            name: lidlesseye-location
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        volumeMounts:
+        - {name: collector, mountPath: /collector, readOnly: true}
+        - {name: data, mountPath: /data}
+      volumes:
+      - name: collector
+        configMap:
+          name: lidlesseye-collector
+      - name: data
+        hostPath:
+          path: /srv/ssd2/lidlesseye-watch
+          type: Directory
