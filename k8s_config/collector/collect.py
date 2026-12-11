@@ -23,9 +23,9 @@ import logging
 import os
 import shutil
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Set as AbstractSet
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -74,7 +74,7 @@ def fetch_sun(latitude: str, longitude: str) -> dict[str, dict[str, str]]:
         return parse_open_meteo(json.load(resp))
 
 
-def sun_times(cache: Path, fetch) -> dict[str, dict[str, str]]:
+def sun_times(cache: Path, fetch: Callable[[], dict[str, dict[str, str]]]) -> dict[str, dict[str, str]]:
     """Today's and the next days' times; the cache when the API is down."""
     known = json.loads(cache.read_text()) if cache.exists() else {}
     try:
@@ -96,7 +96,7 @@ def event_on(times: dict[str, dict[str, str]], day: date, kind: str) -> datetime
 
 
 def next_window(times: dict[str, dict[str, str]], now: datetime,
-                done: frozenset[tuple[str, date]] = frozenset()) -> Window | None:
+                done: AbstractSet[tuple[str, date]] = frozenset()) -> Window | None:
     """The window under way or next to come, other than those already done."""
     for offset in range(3):
         day = now.date() + timedelta(days=offset)
@@ -154,13 +154,15 @@ def keep(shutter: Shutter, w: Window, minute: datetime, root: Path) -> Path:
     return dest
 
 
-def run_window(shutter: Shutter, w: Window, root: Path, clock=time.time, sleep=time.sleep) -> int:
+def run_window(shutter: Shutter, w: Window, root: Path,
+               clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep) -> int:
     """Hold, a bracket each minute (skipping minutes already gone), release."""
     kept = 0
-    total = len(w.minutes())
+    minutes = w.minutes()
+    total = len(minutes)
     shutter.hold(total + HOLD_SPARE)
     try:
-        for minute in w.minutes():
+        for minute in minutes:
             wait = minute.timestamp() - clock()
             if wait < -30:  # that minute is gone (a late start, a slow shot)
                 continue
@@ -170,6 +172,8 @@ def run_window(shutter: Shutter, w: Window, root: Path, clock=time.time, sleep=t
                 dest = keep(shutter, w, minute, root)
                 kept += 1
                 log.info("%s %s kept (%d/%d)", w.kind, dest.name, kept, total)
+            # One bad minute (the camera busy, Wi-Fi, a garbled answer) must
+            # not end the window: log it and go on to the next.
             except (OSError, ValueError, KeyError) as e:
                 log.warning("%s %s missed: %s", w.kind, minute.strftime("%H%M"), e)
     finally:
@@ -195,7 +199,8 @@ def main() -> None:
     while True:
         times = sun_times(DATA / "sun.json", lambda: fetch_sun(latitude, longitude))
         now = datetime.now(TZ)
-        w = next_window(times, now, frozenset(done))
+        done = {(kind, day) for kind, day in done if day >= now.date()}
+        w = next_window(times, now, done)
         if w is None:
             log.warning("no sun times yet: trying again in 10 minutes")
             time.sleep(600)
