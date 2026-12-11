@@ -10,6 +10,9 @@ set -uo pipefail
 DATA=${DATA:-/data}
 FPS=${FPS:-6}
 WIDTH=${WIDTH:-1920}
+# x264 buffers frames per thread: on all of bricktop's 16 it outgrew 1 GiB
+# (OOMKilled, 2026-12-11). Four keep it small and still take seconds.
+THREADS=${THREADS:-4}
 OUT=$DATA/timelapse
 mkdir -p "$OUT"
 # Each still's time on screen, 1/FPS s, in the concat list's seconds (no bc in the image).
@@ -50,7 +53,7 @@ for window in "$DATA"/raw/*/*/window.json; do
     # JPEGs are full range), faststart so it plays while it loads.
     if ffmpeg -nostdin -loglevel error -y -f concat -safe 0 -i "$list" \
         -vf "scale=$WIDTH:-2:flags=lanczos:out_range=tv,fps=24" -pix_fmt yuv420p \
-        -c:v libx264 -preset slow -crf 20 -movflags +faststart -f mp4 "$video.part"; then
+        -c:v libx264 -preset slow -crf 20 -threads "$THREADS" -movflags +faststart -f mp4 "$video.part"; then
         mv "$video.part" "$video"
         echo "$day $kind: $frames frames -> $(basename "$video") ($(du -h "$video" | cut -f1))"
     else
