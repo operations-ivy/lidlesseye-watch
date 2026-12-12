@@ -7,7 +7,7 @@
 # digest, dependencies come from poetry.lock, and both models' weights are
 # fetched at a fixed sha256. Bump the base deliberately, with the digest from:
 #   docker buildx imagetools inspect python:3.11-slim-bookworm
-ARG PYTHON=python:3.11-slim-bookworm@sha256:a36c24f9cbdf4fd0f52d67f0823eeac19c2028c637cecc392d97f980d4fec56b
+ARG PYTHON=python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1
 
 # Poetry installs the locked dependencies (the model's too) into /venv; only /venv is kept.
 FROM ${PYTHON} AS deps
