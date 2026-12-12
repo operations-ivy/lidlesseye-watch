@@ -10,7 +10,7 @@ packages = [{ include = "lidless_watch" }]
 python = ">=3.11,<3.14"  # PyTorch 2.14's torchvision excludes 3.14.1; the image is 3.11
 numpy = "^2.2"
 opencv-python = "^4.11"
-prometheus-client = "^0.22.0"
+prometheus-client = "^0.26.0"
 brick-observe = { git = "https://github.com/operations-ivy/brick-observe.git", tag = "v0.1.1", extras = ["tracing"] }
 pyyaml = "^6.0"
 
