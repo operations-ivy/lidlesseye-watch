@@ -38,7 +38,7 @@ spec:
     spec:
       # The brackets are on bricktop.
       nodeSelector:
-        kubernetes.io/hostname: bricktop
+        chuck.io/desktop: "true"
       tolerations:
       - {key: chuck.io/amd64, operator: Exists, effect: NoSchedule}
       automountServiceAccountToken: false

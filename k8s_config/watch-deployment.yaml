@@ -24,7 +24,7 @@ spec:
       # Heavy compute on bricktop (homelab-context working agreements): the
       # GPU is there, and so is the store.
       nodeSelector:
-        kubernetes.io/hostname: bricktop
+        chuck.io/desktop: "true"
       tolerations:
       - {key: chuck.io/amd64, operator: Exists, effect: NoSchedule}
       runtimeClassName: nvidia
