@@ -51,7 +51,7 @@ for window in "$DATA"/raw/*/*/window.json; do
     # H.264 at a constant 24 fps (each still repeated: the browser seeks and
     # loops smoothly), even dimensions, the TV range every player expects (the
     # JPEGs are full range), faststart so it plays while it loads.
-    if ffmpeg -nostdin -loglevel error -y -f concat -safe 0 -i "$list" \
+    if ffmpeg -nostdin -loglevel warning -y -f concat -safe 0 -i "$list" \
         -vf "scale=$WIDTH:-2:flags=lanczos:out_range=tv,fps=24" -pix_fmt yuv420p \
         -c:v libx264 -preset slow -crf 20 -threads "$THREADS" -movflags +faststart -f mp4 "$video.part"; then
         mv "$video.part" "$video"
