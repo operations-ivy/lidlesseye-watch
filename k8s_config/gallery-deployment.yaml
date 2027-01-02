@@ -52,7 +52,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: gallery
-        image: python:3.11-slim-bookworm@sha256:a36c24f9cbdf4fd0f52d67f0823eeac19c2028c637cecc392d97f980d4fec56b
+        image: python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254
         imagePullPolicy: IfNotPresent
         command: ["python", "-u", "/gallery/gallery.py"]
         env:
